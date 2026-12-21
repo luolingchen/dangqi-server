@@ -43,6 +43,8 @@ Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, upda
   - `SCHEMA_VERSION` 固定为 1（云端存量都是 1）。
 - 首屏上「示例数据」带 `wb_dangqi_seed_demo` 标记，不会被当成真实档期上传；用户真实保存一次或登录拉到账号数据后标记自动清除。
 - 主库保存**不依赖** Supabase：Supabase 未配置/不可达时只在界面提示「镜像待同步」，主库照常可用；`/api/sync/status` 可查进度与上次错误。
+- 如何确认镜像完成：镜像成功后后端日志打印 `[mirror] 已同步 userId=… revision=N → dangqi-data/users/<uid>/data.json`；前端在 `pending` 期间每 2 秒轮询 `/api/sync/status`，成功后顶部徽标与弹窗自动从「镜像待同步」翻成「已同步」（失败重试期间放宽到 5 秒）。
+- 自启动/自动重启：Docker Compose 的 `api`、`caddy` 均配置 `restart: unless-stopped`（进程崩溃/容器退出自动拉起，Docker 服务随系统自启）；裸机 systemd 单元为 `Restart=always` + `WantedBy=multi-user.target`。
 
 ## 本地运行
 

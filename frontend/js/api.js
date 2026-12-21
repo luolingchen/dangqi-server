@@ -77,6 +77,40 @@
     return msg || '未知错误';
   }
 
+  // ---------- Supabase 镜像状态自动轮询：pending 时每 2 秒问一次 /api/sync/status，成功后自动把徽标翻成「已同步」 ----------
+  var _mirrorPoll = null;
+  function stopMirrorPoll() { if (_mirrorPoll) { clearTimeout(_mirrorPoll); _mirrorPoll = null; } }
+  function scheduleMirrorPoll(delay) {
+    stopMirrorPoll();
+    var cloud = window.__dangqi_cloud;
+    var st = cloud && cloud.store;
+    if (!st || st.mode !== 'cloud' || !st.user) return;
+    var m = st._mirror;
+    if (!m || !m.enabled || !m.pending) return;
+    _mirrorPoll = setTimeout(pollMirrorOnce, delay || 2000);
+  }
+  async function pollMirrorOnce() {
+    _mirrorPoll = null;
+    var cloud = window.__dangqi_cloud;
+    var st = cloud && cloud.store;
+    if (!st || st.mode !== 'cloud' || !st.user) return;
+    try {
+      var res = await api('/api/sync/status');
+      if (res.status === 401 || res.status === 403) return;
+      if (res.ok) {
+        var j = await readJsonSafe(res);
+        if (j.mirror) { st._mirror = j.mirror; updateCloudUI(); }
+        if (j.mirror && j.mirror.pending) {
+          // 失败重试期间放慢到 5 秒，正常等待 2 秒
+          scheduleMirrorPoll(j.mirror.attempts > 0 ? 5000 : 2000);
+          return;
+        }
+        return;
+      }
+    } catch (e) { /* 网络抖动：稍后继续问 */ }
+    scheduleMirrorPoll(5000);
+  }
+
   function notifyCloud(msg, type) {
     var el = document.getElementById('cloud-status');
     if (el) { el.textContent = msg; el.setAttribute('data-type', type || 'idle'); }
@@ -183,6 +217,7 @@
           var pend = !!(j.mirror && j.mirror.pending);
           notifyCloud(pend ? '已存本服务器（Supabase 镜像待同步）' : '已同步', 'ok');
           updateCloudUI();
+          scheduleMirrorPoll(1500);
         } catch (e) {
           console.error('[cloud] 上传异常', e);
           notifyCloud('同步失败：' + fmtAuthErr(e), 'error');
@@ -205,6 +240,7 @@
           }
           notifyCloud('已同步', 'ok');
           updateCloudUI();
+          scheduleMirrorPoll(1500);
           return j.snapshot;
         } catch (e) {
           console.warn('[cloud] 拉取异常', e);
@@ -243,6 +279,7 @@
     },
 
     signOut: async function () {
+      stopMirrorPoll();
       try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { console.warn('[cloud] 退出请求失败', e); }
       this.store.user = null; this.store.session = null; this.store._mirror = null;
       updateCloudUI();
@@ -264,6 +301,7 @@
         else notifyCloud('重试失败：' + (j.error || ('HTTP ' + res.status)), 'error');
       } catch (e) { notifyCloud('重试失败：' + fmtAuthErr(e), 'error'); }
       updateCloudUI();
+      scheduleMirrorPoll(1200);
     },
 
     restoreSession: async function () {

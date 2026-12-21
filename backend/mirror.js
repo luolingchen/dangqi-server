@@ -111,6 +111,7 @@ class Mirror {
       this.db.prepare(
         'UPDATE mirror SET synced_revision=?, attempts=0, last_error=NULL, last_attempt_at=?, last_synced_at=?, next_attempt_at=0 WHERE user_id=?'
       ).run(targetRev, now, now, userId);
+      this.logger.log('[mirror] 已同步 userId=' + userId + ' revision=' + targetRev + ' → ' + this.cfg.bucket + '/' + mirrorObjectPath(this.cfg, userId));
       return true;
     } catch (e) {
       const attempts = (m.attempts || 0) + 1;
