@@ -1,0 +1,22 @@
+# Caddy 反代配置：/api/* → api:8080；其余走 /srv 静态前端
+# DOMAIN 由 docker-compose 环境变量注入：
+#   域名（如 dangqi.example.com）→ 自动 HTTPS；":80" → 纯 HTTP（IP / 自定义端口场景）
+{$DOMAIN::80} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

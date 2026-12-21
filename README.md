@@ -1,0 +1,170 @@
+# 档期记录工作台 · 自建服务器版（v2）
+
+在原「单文件 HTML + Supabase 直连」版本的基础上重新构建的**前后端分离**版本：
+数据保存在**自己的服务器**（SQLite 主库，权威），同时异步镜像一份到 **Supabase Storage**（与旧版同格式、同路径，可互通/灾备）。
+
+- 零第三方依赖：后端只用 Node 内置模块（`node:http` / `node:sqlite` / `node:crypto` / `fetch`），前端是原生 JS 静态文件（无构建步骤）。
+- 自建账号体系（邮箱 + 密码，scrypt 加盐哈希；HttpOnly Cookie 会话），不依赖 Supabase Auth。
+- 功能与界面 1:1 保留原版（含 2026-12-21 修复的 9 项缺陷：实收口径、改期、统计切年、同日冲突、约定回款日、逾期假阳性、配置 tombstone 等）。
+- 原项目（`C:\Aiwork\档期记录工作台`）不受影响。
+
+## 目录结构
+
+```
+dangqi-server/
+├── frontend/                 # 纯静态前端（nginx/Caddy 直接托管）
+│   ├── index.html
+│   ├── css/app.css
+│   └── js/  merge.js  api.js  app.js
+├── backend/                  # 自建后端 API
+│   ├── server.js  app.js  config.js  db.js  auth.js  mirror.js
+│   └── scripts/  migrate-supabase.js  backup.js
+├── shared/merge.js           # 前后端同构合并内核（事件级 LWW + tombstone + 配置类 LWW-Element-Set）
+├── tests/                    # node:test 单测/集成测试（33 项）
+│   └── e2e/                  # puppeteer 端到端（guard 18 / import 9 / dirty 7 / 缺陷回归 49）
+└── deploy/                   # Docker Compose + Caddy + systemd + nginx + .env.example + deploy.sh
+```
+
+## 数据流
+
+```
+浏览器（localStorage 离线兜底）
+   │  PUT /api/snapshot  （全量快照，同源 Cookie 会话）
+   ▼
+backend：mergeData(库内, 客户端)  → SQLite 事务写库（revision+1）→ 立即返回「已保存」
+   │  mirror 表记录 pending
+   ▼  （后台 worker，失败指数退避重试，可手动重试）
+Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, updatedAt, data}
+```
+
+- 合并规则（`shared/merge.js`，前后端同一份代码）：
+  - 事件按 `id` 对齐，`updatedAt` 大者胜；`deletedIds` 作为 tombstone 永久生效；
+  - 配置类（类型/客户库/项目库）是 LWW-Element-Set：每个名字带 `added/deleted` 时间戳，`added > deleted` 才在册（删除不会再被并集复活，重新添加写更新的 `added` 可复活）；
+  - `SCHEMA_VERSION` 固定为 1（云端存量都是 1）。
+- 首屏上「示例数据」带 `wb_dangqi_seed_demo` 标记，不会被当成真实档期上传；用户真实保存一次或登录拉到账号数据后标记自动清除。
+- 主库保存**不依赖** Supabase：Supabase 未配置/不可达时只在界面提示「镜像待同步」，主库照常可用；`/api/sync/status` 可查进度与上次错误。
+
+## 本地运行
+
+需要 Node ≥ 22.5（使用内置 `node:sqlite`；生产镜像用 Node 24）。
+
+```bash
+# 方式 A：后端顺带托管前端（开发/自测）
+STATIC_DIR=frontend PORT=8080 DB_PATH=data/dangqi.db node backend/server.js
+# 打开 http://127.0.0.1:8080/
+
+# 方式 B：任意静态服务器托管 frontend/，并把 /api 反代到后端
+```
+
+前端右上角云图标 → 「存储与同步」→ 切换为云端 → 注册/登录。之后每次保存 1.5 秒防抖自动推送；换设备登录同一账号即可拉取合并。
+
+## 测试
+
+```bash
+node --test                       # 后端/合并内核：33 项（merge 14 / API 14 / mirror 3 / migrate 2）
+
+# 前端 e2e（需 puppeteer-core 与系统 Chrome；NODE_PATH 指向含 puppeteer-core 的 node_modules）
+node tests/e2e/guard.e2e.cjs          # 18 项
+node tests/e2e/import.e2e.cjs         # 9 项
+node tests/e2e/dirty.e2e.cjs          # 7 项
+node tests/e2e/fix-regression.e2e.cjs # 49 项（UI 回归 + 配置 tombstone + 自建后端双端同步）
+```
+
+## 部署到你的云服务器（Ubuntu）
+
+### 方式一：Docker Compose + Caddy（推荐，一条命令）
+
+```bash
+# 1) 把整个 dangqi-server 目录传到服务器（如 /opt/dangqi-server）
+scp -r dangqi-server root@<公网IP>:/opt/
+
+# 2) 首次生成配置
+cd /opt/dangqi-server/deploy && cp .env.example .env && vim .env
+
+# 3) 启动
+bash deploy.sh          # 等价于 docker compose up -d --build
+```
+
+`.env` 两种典型填法：
+
+| 场景 | DOMAIN | HTTP_PORT / HTTPS_PORT | 访问方式 |
+|---|---|---|---|
+| 有域名 | `dangqi.example.com`（A 记录指向服务器公网 IP，安全组放行 80/443） | `80` / `443` | `https://dangqi.example.com`（Caddy 自动证书） |
+| 只有公网 IP / 自定义端口 | `:80`（保持默认，纯 HTTP） | `HTTP_PORT=8088`（自定义），HTTPS_PORT 随意 | `http://<公网IP>:8088` |
+
+- `api` 容器不直接暴露端口，只经 Caddy 反代 `/api/*`；前端静态文件由 Caddy 以只读方式直接托管（前后端分离）。
+- 数据库文件在命名卷 `dangqi-data`（容器内 `/data/dangqi.db`）。
+- 日志：`docker compose -f deploy/docker-compose.yml logs -f api`。
+
+### 方式二：裸机（Node + systemd + nginx）
+
+```bash
+# 1) 安装 Node 24（NodeSource 或 nvm），拷贝项目到 /opt/dangqi-server
+sudo useradd -r -s /usr/sbin/nologin dangqi
+sudo mkdir -p /opt/dangqi-server/data && sudo chown -R dangqi:dangqi /opt/dangqi-server
+sudo cp deploy/.env.example /opt/dangqi-server/.env   # 后端会读取进程环境，修改：PORT=8080 DB_PATH=/opt/dangqi-server/data/dangqi.db 等
+sudo cp deploy/systemd/dangqi-api.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now dangqi-api
+sudo cp deploy/nginx/dangqi.conf /etc/nginx/sites-available/dangqi.conf   # 改 server_name / 证书
+sudo ln -s /etc/nginx/sites-available/dangqi.conf /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
+```
+
+> systemd 的 `EnvironmentFile` 直接读取 KEY=VALUE，不接受 `deploy/.env.example` 里的中文注释行以外的特殊语法，删掉注释行即可。
+
+### 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PORT` / `HOST` | `8080` / `0.0.0.0` | 后端监听 |
+| `DB_PATH` | `data/dangqi.db` | SQLite 文件（Docker 内为 `/data/dangqi.db`） |
+| `STATIC_DIR` | 空 | 设置后后端顺带托管前端静态目录（开发/测试用；生产由 Caddy/nginx 托管） |
+| `SESSION_TTL_HOURS` | `720` | 会话有效期 |
+| `COOKIE_SECURE` | `auto` | Cookie Secure 标记：auto（按 `X-Forwarded-Proto`/HTTPS 自动）/ always / never |
+| `SUPABASE_URL` | 空 | 如 `https://xxxx.supabase.co`；留空 = 不启用镜像 |
+| `SUPABASE_SERVICE_KEY` | 空 | Supabase **service_role** key（只放服务器 `.env`，绝不进前端） |
+| `SUPABASE_BUCKET` / `SUPABASE_PREFIX` | `dangqi-data` / `users` | 镜像对象路径 `<prefix>/<userId>/data.json` |
+| `MIRROR_INTERVAL_MS` | `5000` | 镜像轮询间隔 |
+
+## Supabase 镜像与旧数据迁移
+
+1. 在 Supabase 控制台 → Project Settings → API 取 `service_role` key，填入 `.env` 的 `SUPABASE_SERVICE_KEY`，重启服务即开启镜像（同一份数据同时存服务器与 Supabase）。
+2. 迁移旧数据（二选一，均幂等）：
+   ```bash
+   # A. 旧页面「导出 JSON」→ 新页面里「导入恢复」（自动合并并同步上服务器）
+   # B. 服务器上直接拉旧 Supabase 的 users/<旧uid>/data.json 合并进某自建账号：
+   node backend/scripts/migrate-supabase.js --email 你的新账号@example.com --old-uid <旧Supabase uid>
+   #    或从文件导入：
+   node backend/scripts/migrate-supabase.js --email 你的新账号@example.com --file ./data.json
+   ```
+   迁移后队列自动把合并结果镜像回 Supabase（写到新 uid 路径）。
+3. 旧链接页面保留作只读备份即可，不再作为写入入口（避免双写冲突）。
+
+## 备份
+
+```bash
+# 在线一致性备份（VACUUM INTO，运行中也安全）
+DB_PATH=/data/dangqi.db BACKUP_DIR=/data/backups node backend/scripts/backup.js
+# crontab 例：每天 03:10
+10 3 * * * cd /opt/dangqi-server && DB_PATH=/data/dangqi.db BACKUP_DIR=/data/backups node backend/scripts/backup.js >> /var/log/dangqi-backup.log 2>&1
+```
+也可随时在新页面「数据备份 → 导出 JSON」或 `GET /api/export.json` 导出。
+
+## API 摘要
+
+所有 `/api/*`（除 `healthz`、`auth/*`）需要登录 Cookie `dq_sid`；非 GET 请求需带请求头 `X-DQ-Client: web`（前端已自动带上，防 CSRF）。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/healthz` | 健康检查 |
+| POST | `/api/auth/register` `/api/auth/login` `/api/auth/logout` | 注册 / 登录 / 退出 |
+| GET | `/api/me` | 当前用户 |
+| GET | `/api/snapshot` | `{snapshot:{schemaVersion,revision,updatedAt,data}, mirror}` |
+| PUT | `/api/snapshot` | 推送本地快照 → 服务端合并 → 返回权威快照与镜像状态 |
+| GET | `/api/sync/status` · POST `/api/sync/retry` | Supabase 镜像状态 / 立即重试 |
+| GET | `/api/export.json` | 导出旧版兼容的 JSON |
+
+## 安全说明
+
+- 密码用 `scrypt`（N=16384, r=8, p=1）+ 随机盐；会话令牌只存 `sha256`，Cookie 为 `HttpOnly + SameSite=Lax`，HTTPS 下加 `Secure`。
+- `service_role` key 只存在服务器环境变量，上传 Supabase 由后端完成，前端拿不到。
+- 数据为明文存储（SQLite 文件 + Supabase 对象），请限制 `data/` 与 `.env` 的文件权限并做好服务器自身的安全（防火墙、SSH 密钥、定期更新）。
+- 现有已知边界：镜像为最终一致（失败自动重试），不是强一致双写；如需「Supabase 失败即保存失败」可改造成强一致（见 `backend/app.js` 的 `handlePutSnapshot`）。

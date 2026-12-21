@@ -1,0 +1,291 @@
+/*!
+ * 档期记录工作台 · 自建服务器同步客户端（替代旧版直连 Supabase 的云端脚本）
+ *
+ * 对 app.js 暴露与旧版完全相同的接口：window.__dangqi_cloud.{store,signIn,signUp,signOut,syncNow,restoreSession,getMode,setMode,updateCloudUI,notifyCloud}
+ *  - 本地仍以 localStorage 为离线兜底；登录后 PUT 全量快照到 /api/snapshot，由服务端做事件级 LWW 合并并返回权威快照；
+ *  - GET /api/snapshot 拉取并合并；服务端把同一份数据镜像到 Supabase，mirror 状态经接口回传显示在顶部与弹窗。
+ */
+(function () {
+  'use strict';
+  var M = window.DQMerge;
+  if (!M) { console.error('[cloud] DQMerge (js/merge.js) 未加载'); return; }
+  var MODE_KEY = 'wb_dangqi_cloud_mode';
+  var SCHEMA_VERSION = M.SCHEMA_VERSION; // 固定 1
+
+  function readJson(key, def) { try { var raw = localStorage.getItem(key); if (raw) return JSON.parse(raw); } catch (e) {} return def; }
+
+  function getMode() { try { var m = localStorage.getItem(MODE_KEY); if (m === 'local' || m === 'cloud') return m; } catch (e) {} return 'local'; }
+  function setMode(m) { try { localStorage.setItem(MODE_KEY, m === 'cloud' ? 'cloud' : 'local'); } catch (e) {} }
+
+  function saveTheme(t) {
+    try {
+      if (window.__dangqiTheme && window.__dangqiTheme.write) window.__dangqiTheme.write(t);
+      else localStorage.setItem('wb_dangqi_theme', t);
+    } catch (e) {}
+  }
+
+  function isSeedDemo() { try { return localStorage.getItem('wb_dangqi_seed_demo') === '1'; } catch (e) { return false; } }
+
+  function localData() {
+    return {
+      // 首次打开的示例数据不算用户真实档期：不参与上传，登录后会被账号数据替换
+      events: isSeedDemo() ? [] : readJson('wb_dangqi_events', []),
+      categories: readJson('wb_dangqi_categories', []),
+      clients: readJson('wb_dangqi_clients', []),
+      projects: readJson('wb_dangqi_projects', []),
+      deletedIds: readJson('wb_dangqi_deleted_ids', []),
+      cfgMeta: readJson('wb_dangqi_cfg_lww', null),
+      theme: (function () { try { return localStorage.getItem('wb_dangqi_theme') || ''; } catch (e) { return ''; } })(),
+      themeV: 2,
+    };
+  }
+
+  function writeLocalData(d) {
+    try {
+      localStorage.removeItem('wb_dangqi_seed_demo');   // 已被账号/服务端数据替换
+      localStorage.setItem('wb_dangqi_events', JSON.stringify(d.events || []));
+      localStorage.setItem('wb_dangqi_categories', JSON.stringify(d.categories || []));
+      localStorage.setItem('wb_dangqi_clients', JSON.stringify(d.clients || []));
+      localStorage.setItem('wb_dangqi_projects', JSON.stringify(d.projects || []));
+      localStorage.setItem('wb_dangqi_deleted_ids', JSON.stringify(d.deletedIds || []));
+      if (d.cfgMeta) localStorage.setItem('wb_dangqi_cfg_lww', JSON.stringify(d.cfgMeta));
+    } catch (e) {}
+    var rt = M.remoteTheme(d);
+    if (rt) saveTheme(rt);
+  }
+
+  // 统一 fetch 封装：同源 Cookie 会话 + 自定义头（服务端用它做 CSRF 最小防线）
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({ 'Accept': 'application/json' }, opts.headers || {});
+    var method = opts.method || 'GET';
+    if (method !== 'GET' && method !== 'HEAD') headers['X-DQ-Client'] = 'web';
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    return fetch(path, {
+      method: method,
+      headers: headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  }
+  async function readJsonSafe(res) { try { return await res.json(); } catch (e) { return {}; } }
+
+  function fmtAuthErr(e) {
+    var msg = (e && e.message) ? e.message : String(e || '');
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return '网络错误：无法连接服务器';
+    return msg || '未知错误';
+  }
+
+  function notifyCloud(msg, type) {
+    var el = document.getElementById('cloud-status');
+    if (el) { el.textContent = msg; el.setAttribute('data-type', type || 'idle'); }
+    if (type === 'ok' || type === 'error') {
+      if (typeof window.showToast === 'function') window.showToast(msg, type === 'error' ? 'error' : 'ok');
+    }
+    console.log('[cloud]', msg);
+  }
+
+  function updateCloudUI() {
+    var cloud = window.__dangqi_cloud; if (!cloud) return;
+    var st = cloud.store;
+    var statusEl = document.getElementById('cloud-status');
+    var modeText = document.getElementById('cloud-mode-text');
+    var modeToggle = document.getElementById('cloud-mode-toggle');
+    var authDiv = document.getElementById('cloud-auth');
+    var loggedDiv = document.getElementById('cloud-logged');
+    var userEmail = document.getElementById('cloud-user-email');
+    var backupSection = document.getElementById('backup-section');
+    var backupBanner = document.getElementById('backup-banner');
+    var mirrorInfo = document.getElementById('cloud-mirror-info');
+    var retryBtn = document.getElementById('cloud-retry-mirror');
+
+    if (statusEl) {
+      if (st.mode === 'local') { statusEl.textContent = '单机'; statusEl.setAttribute('data-type', 'idle'); }
+      else if (st.user) {
+        var dt = statusEl.getAttribute('data-type');
+        if (dt === 'syncing') { statusEl.textContent = '同步中…'; }
+        else if (dt === 'error') { statusEl.textContent = '同步失败'; }
+        else if (st._mirror && st._mirror.pending) { statusEl.textContent = '镜像待同步'; statusEl.setAttribute('data-type', 'idle'); }
+        else { statusEl.textContent = '已同步'; statusEl.setAttribute('data-type', 'ok'); }
+      } else { statusEl.textContent = '未登录'; statusEl.setAttribute('data-type', 'error'); }
+    }
+    if (modeText) modeText.textContent = st.mode === 'local' ? '单机模式（仅本机浏览器）' : '云端模式（自建服务器）';
+    if (modeToggle) modeToggle.textContent = st.mode === 'local' ? '切换为云端' : '切换为单机';
+    if (authDiv && loggedDiv && userEmail) {
+      if (st.mode === 'local') { authDiv.style.display = 'none'; loggedDiv.style.display = 'none'; }
+      else if (st.user) { authDiv.style.display = 'none'; loggedDiv.style.display = 'block'; userEmail.textContent = st.user.email || ''; }
+      else { authDiv.style.display = 'block'; loggedDiv.style.display = 'none'; }
+    }
+    if (mirrorInfo) {
+      var m = st._mirror;
+      if (st.mode === 'cloud' && st.user && m) {
+        if (!m.enabled) mirrorInfo.textContent = 'Supabase 镜像：服务器未配置（数据已保存在本服务器）';
+        else if (m.pending) mirrorInfo.textContent = 'Supabase 镜像：待同步' + (m.lastError ? '（上次失败：' + m.lastError + '）' : '（稍后自动重试）') + ' · 数据已存本服务器';
+        else mirrorInfo.textContent = 'Supabase 镜像：已同步';
+      } else mirrorInfo.textContent = '';
+    }
+    if (retryBtn) retryBtn.style.display = (st.mode === 'cloud' && st.user && st._mirror && st._mirror.pending) ? '' : 'none';
+    if (backupSection) backupSection.style.display = st.mode === 'cloud' ? 'none' : '';
+    if (backupBanner) backupBanner.style.display = st.mode === 'cloud' ? 'none' : '';
+  }
+
+  window.__dangqi_cloud = {
+    hooks: {},
+    store: {
+      mode: getMode(),
+      user: null,
+      session: null,
+      _pushTimer: null,
+      _mirror: null,
+      _pushing: false,
+      _pushAgain: false,
+
+      snapshot: function () {
+        return { schemaVersion: SCHEMA_VERSION, updatedAt: Date.now(), data: localData() };
+      },
+
+      // 把服务端/其他端的快照合并进本地存储（规则见 shared/merge.js）
+      mergeApply: function (payload) {
+        if (!payload || payload.schemaVersion !== SCHEMA_VERSION || !payload.data) { console.warn('[cloud] 版本不兼容'); return false; }
+        var cur = localData();
+        var merged = M.mergeData(cur, payload.data);
+        if (JSON.stringify(M.normalizeData(cur)) !== JSON.stringify(merged.data)) writeLocalData(merged.data);
+        return true;
+      },
+
+      schedulePush: function () {
+        if (this.mode !== 'cloud' || !this.user) return;
+        clearTimeout(this._pushTimer);
+        var self = this;
+        this._pushTimer = setTimeout(function () { self.pushToCloud(); }, 1500);
+      },
+
+      // 推送本地快照：服务端合并后返回权威快照，再合并回本地（等价于读-合并-写，但合并在服务端完成）
+      pushToCloud: async function () {
+        if (!this.user) return;
+        if (this._pushing) { this._pushAgain = true; return; }
+        this._pushing = true;
+        var self = this;
+        notifyCloud('同步中…', 'syncing');
+        try {
+          var res = await api('/api/snapshot', { method: 'PUT', body: this.snapshot() });
+          if (res.status === 401) { this.user = null; this.session = null; updateCloudUI(); notifyCloud('登录已过期，请重新登录', 'error'); return; }
+          var j = await readJsonSafe(res);
+          if (!res.ok) { console.error('[cloud] 上传失败', j); notifyCloud('同步失败：' + (j.error || ('HTTP ' + res.status)), 'error'); return; }
+          this._mirror = j.mirror || null;
+          if (j.snapshot) {
+            var before = JSON.stringify(M.normalizeData(localData()));
+            this.mergeApply(j.snapshot);
+            var after = JSON.stringify(M.normalizeData(localData()));
+            if (before !== after && window.__dangqi_cloud.hooks && window.__dangqi_cloud.hooks.onPull) window.__dangqi_cloud.hooks.onPull();
+          }
+          var pend = !!(j.mirror && j.mirror.pending);
+          notifyCloud(pend ? '已存本服务器（Supabase 镜像待同步）' : '已同步', 'ok');
+          updateCloudUI();
+        } catch (e) {
+          console.error('[cloud] 上传异常', e);
+          notifyCloud('同步失败：' + fmtAuthErr(e), 'error');
+        } finally {
+          this._pushing = false;
+          if (this._pushAgain) { this._pushAgain = false; this.schedulePush(); }
+        }
+      },
+
+      pullFromCloud: async function () {
+        if (!this.user) return null;
+        try {
+          var res = await api('/api/snapshot');
+          if (res.status === 401) { this.user = null; this.session = null; updateCloudUI(); return null; }
+          var j = await readJsonSafe(res);
+          if (!res.ok) { notifyCloud('拉取失败：' + (j.error || ('HTTP ' + res.status)), 'error'); return null; }
+          this._mirror = j.mirror || null;
+          if (j.snapshot && this.mergeApply(j.snapshot)) {
+            if (window.__dangqi_cloud.hooks && window.__dangqi_cloud.hooks.onPull) window.__dangqi_cloud.hooks.onPull();
+          }
+          notifyCloud('已同步', 'ok');
+          updateCloudUI();
+          return j.snapshot;
+        } catch (e) {
+          console.warn('[cloud] 拉取异常', e);
+          notifyCloud('离线/服务器不可达', 'idle');
+          return null;
+        }
+      },
+    },
+
+    signUp: async function (email, password) {
+      try {
+        var res = await api('/api/auth/register', { method: 'POST', body: { email: email, password: password } });
+        var j = await readJsonSafe(res);
+        if (!res.ok) { notifyCloud('注册失败：' + (j.error || ('HTTP ' + res.status)), 'error'); return null; }
+        this.store.user = j.user; this.store.session = { user: j.user }; this.store._mirror = j.mirror || null;
+        setMode('cloud'); this.store.mode = 'cloud';
+        // 注册后把本机已有数据合并上云
+        await this.store.pushToCloud();
+        updateCloudUI();
+        notifyCloud('注册成功，已自动登录', 'ok');
+        return j.user;
+      } catch (e) { notifyCloud('注册失败：' + fmtAuthErr(e), 'error'); return null; }
+    },
+
+    signIn: async function (email, password) {
+      try {
+        var res = await api('/api/auth/login', { method: 'POST', body: { email: email, password: password } });
+        var j = await readJsonSafe(res);
+        if (!res.ok) { notifyCloud('登录失败：' + (j.error || ('HTTP ' + res.status)), 'error'); return null; }
+        this.store.user = j.user; this.store.session = { user: j.user }; this.store._mirror = j.mirror || null;
+        await this.store.pullFromCloud();
+        updateCloudUI();
+        notifyCloud('登录成功', 'ok');
+        return j.user;
+      } catch (e) { notifyCloud('登录失败：' + fmtAuthErr(e), 'error'); return null; }
+    },
+
+    signOut: async function () {
+      try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { console.warn('[cloud] 退出请求失败', e); }
+      this.store.user = null; this.store.session = null; this.store._mirror = null;
+      updateCloudUI();
+      notifyCloud('已退出登录', 'ok');
+    },
+
+    syncNow: async function () {
+      if (!this.store.user) { updateCloudUI(); return; }
+      await this.store.pushToCloud();
+      updateCloudUI();
+    },
+
+    retryMirror: async function () {
+      if (!this.store.user) return;
+      try {
+        var res = await api('/api/sync/retry', { method: 'POST', body: {} });
+        var j = await readJsonSafe(res);
+        if (res.ok && j.mirror) { this.store._mirror = j.mirror; notifyCloud('已请求重试 Supabase 镜像', 'ok'); }
+        else notifyCloud('重试失败：' + (j.error || ('HTTP ' + res.status)), 'error');
+      } catch (e) { notifyCloud('重试失败：' + fmtAuthErr(e), 'error'); }
+      updateCloudUI();
+    },
+
+    restoreSession: async function () {
+      if (this.store.mode !== 'cloud') { updateCloudUI(); return; }
+      try {
+        var res = await api('/api/me');
+        if (res.ok) {
+          var j = await readJsonSafe(res);
+          this.store.user = j.user; this.store.session = { user: j.user };
+          await this.store.pullFromCloud();
+        }
+      } catch (e) { console.warn('[cloud] 恢复会话失败', e); }
+      updateCloudUI();
+    },
+
+    getMode: getMode,
+    setMode: setMode,
+    updateCloudUI: updateCloudUI,
+    notifyCloud: notifyCloud,
+  };
+
+  // 弹窗里的「重试镜像」按钮（app.js 的 bind 不管它，由这里直接绑定）
+  var rb = document.getElementById('cloud-retry-mirror');
+  if (rb) rb.onclick = function () { window.__dangqi_cloud.retryMirror(); };
+})();

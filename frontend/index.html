@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>档期记录工作台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23A86B1F'/%3E%3Crect x='7' y='9' width='18' height='16' rx='2.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M7 14.5h18' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M12 6.5v4M20 6.5v4' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='20' r='1.8' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+
+<script>
+  // 主题三态：warm（护眼米黄）/ light（纯白）/ dark（真暗色）
+  // 兼容旧值：旧版的 'dark' 实际渲染的是护眼米黄，故首次读取时映射为 'warm'，
+  //          避免老用户切换主题时视觉突变；写回后打 v2 标记，之后不再重复映射。
+  window.__dangqiTheme = (function(){
+    var KEY='wb_dangqi_theme', VER='wb_dangqi_theme_v', VER_NO='2';
+    function write(t){
+      try{ localStorage.setItem(KEY,t); localStorage.setItem(VER,VER_NO); }catch(e){}
+    }
+    function read(){
+      var v='', ver='';
+      try{ v=localStorage.getItem(KEY)||''; ver=localStorage.getItem(VER)||''; }catch(e){}
+      var valid=(v==='warm'||v==='light'||v==='dark');
+      if(ver===VER_NO && valid) return v;          // 已是新版值，直接用
+      var t;
+      if(v==='light') t='light';                    // 旧 light = 纯白，语义未变
+      else if(v==='dark'||v==='warm') t='warm';     // 旧 dark = 护眼米黄
+      else t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'warm';
+      write(t);
+      return t;
+    }
+    var cur='warm';
+    try{ cur=read(); }catch(e){ cur='warm'; }
+    document.documentElement.setAttribute('data-theme',cur);
+    return { KEY:KEY, VER:VER, VER_NO:VER_NO, read:read, write:write };
+  })();
+
+  // 禁缩放 · 事件层兜底
+  // 为什么必须走事件层：iOS Safari 上 viewport 的 user-scalable=no 已被系统忽略（iOS 10 起，Apple 出于
+  // 无障碍主动废弃），touch-action:manipulation 也拦不住双击缩放（WebKit bug 319664，2026-07-17 才修复，
+  // 修复前 iOS 只认 touch-action:none，而 none 会连滚动一起禁掉）。两条声明路在 iOS 上都不可靠。
+  //   ① gesturestart/change/end —— iOS 系统级缩放手势，不经过 touch 事件流，必须单独拦。
+  //   ② touchend 双击拦截 —— 记录间隔 <300ms 的单指点按并拦掉第二次，即 double-tap-zoom。
+  // 两者都先做位移检测（>8px 视为滚动），因此不影响正常上下滚动；输入类元素豁免，保住双击选词。
+  (function(){
+    var EXEMPT='input,textarea,select,[contenteditable]';
+    ['gesturestart','gesturechange','gestureend'].forEach(function(n){
+      document.addEventListener(n,function(e){ if(e.cancelable) e.preventDefault(); },{passive:false});
+    });
+    // 兜底：万一某版本 iOS 未拦住 touchend，dblclick 仍可作最后一层（本站无双击业务交互）
+    document.addEventListener('dblclick',function(e){ if(e.cancelable) e.preventDefault(); },{passive:false});
+    var lastEnd=0,sx=0,sy=0,moved=false;
+    document.addEventListener('touchstart',function(e){
+      if(e.touches.length!==1){ moved=true; return; }
+      moved=false; sx=e.touches[0].clientX; sy=e.touches[0].clientY;
+    },{passive:true});
+    document.addEventListener('touchmove',function(e){
+      if(moved) return;
+      if(e.touches.length>1){ moved=true; return; }
+      var t=e.touches[0];
+      if(Math.abs(t.clientX-sx)>8||Math.abs(t.clientY-sy)>8) moved=true;
+    },{passive:true});
+    document.addEventListener('touchend',function(e){
+      if(e.touches.length>0||e.changedTouches.length!==1||moved){ lastEnd=0; return; }
+      var el=e.target;
+      if(el&&el.closest&&el.closest(EXEMPT)){ lastEnd=0; return; }
+      var now=Date.now();
+      if(now-lastEnd<300){ lastEnd=0; if(e.cancelable) e.preventDefault(); return; }
+      lastEnd=now;
+    },{passive:false});
+  })();
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header class="app">
+    <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M8 14h3M8 17h6"/></svg>
+    <div class="title-wrap">
+      <h1>档期记录工作台</h1>
+      <div class="sub">点日期即建档期 · 结账状态一目了然 · 收入自动统计</div>
+    </div>
+    <div class="cloud-wrap">
+      <span class="cloud-status" id="cloud-status" data-type="idle">单机</span>
+      <button class="cloud-toggle" id="btn-cloud" title="存储与同步" aria-label="存储与同步">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+      </button>
+    </div>
+    <button class="theme-toggle" id="btn-theme" title="切换明暗主题" aria-label="切换明暗主题"></button>
+    <button class="theme-toggle" id="btn-trash" title="回收站" aria-label="回收站">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+      <span class="trash-badge" id="trash-badge">0</span>
+    </button>
+  </header>
+
+  <!-- 备份条（默认折叠，点标题展开） -->
+  <section class="backup collapsed" id="backup-section">
+    <div class="bk-header" id="bk-toggle">
+      <div class="bk-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>数据备份（本地存储，建议定期导出）</div>
+      <svg class="bk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </div>
+    <div class="bk-body">
+      <button class="btn primary" id="btn-export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>导出 JSON</button>
+      <button class="btn" id="btn-import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 21h14"/></svg>导入恢复</button>
+      <input type="file" id="file-input" accept="application/json,.json" class="hide">
+      <button class="btn" id="btn-csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5"/><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M9 13h6M9 17h6"/></svg>导出 CSV</button>
+      <button class="btn danger" id="btn-clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>清空数据</button>
+    </div>
+  </section>
+
+  <div id="backup-banner" class="banner hide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.3 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.3a2 2 0 0 0-3.4 0z"/></svg><span id="banner-text"></span></div>
+
+  <!-- 导航 -->
+  <nav class="nav">
+    <button data-tab="cal" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>月历</button>
+    <button data-tab="stat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/></svg>统计</button>
+    <button data-tab="ledger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>台账</button>
+  </nav>
+
+  <!-- 月历面板 -->
+  <section class="panel active" id="panel-cal">
+    <!-- 今天要处理：一行摘要条，点击展开详情 -->
+    <section class="today-box" id="today-box">
+      <button class="t-sum" id="today-toggle" aria-expanded="false" aria-controls="today-list">
+        <svg class="ts-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v8l4 3"/><circle cx="12" cy="14" r="8"/></svg>
+        <span class="ts-main" id="today-sum-text">今天要处理</span>
+        <span class="ts-amt" id="today-sum-amt"></span>
+        <svg class="ts-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="today-detail" id="today-list"></div>
+    </section>
+
+    <!-- 日历卡片（置顶） -->
+    <div class="cal-card">
+      <div class="cal-head">
+        <button id="prev-month" title="上个月" aria-label="上个月">‹</button>
+        <div class="ym" id="ym-label" role="button" tabindex="0" title="点击跳转年月">—</div>
+        <button class="today-btn" id="btn-today">今天</button>
+        <button id="next-month" title="下个月" aria-label="下个月">›</button>
+      </div>
+      <div class="weekdays" id="weekdays"></div>
+      <div class="grid" id="cal-grid"></div>
+      <button id="jump-trigger" class="jump-date" title="快速跳转到指定日期并建档期">
+        <span id="jump-trigger-text">快速跳转</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;opacity:.7"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/></svg>
+      </button>
+    </div>
+
+    <!-- 临近未结提醒 -->
+    <section class="remind-box" id="remind-box"></section>
+  </section>
+
+  <!-- 统计面板 -->
+  <section class="panel" id="panel-stat">
+    <div class="stat-head">
+      <h3 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/></svg>收入统计</h3>
+      <div class="sh-acts">
+        <div class="stat-year" role="group" aria-label="统计年份">
+          <button id="stat-prev-year" type="button" title="上一年" aria-label="上一年">‹</button>
+          <span class="sy-label" id="stat-year-label">—</span>
+          <button id="stat-next-year" type="button" title="下一年" aria-label="下一年">›</button>
+        </div>
+        <button class="btn ghost" id="btn-manage-cat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M4 7h16M4 12h16M4 17h10"/></svg>管理资料库</button>
+      </div>
+    </div>
+    <div class="stats-grid" id="stats-grid"></div>
+    <div class="chart-card">
+      <div class="chart-head">
+        <div style="font-size:var(--fs-base);font-weight:var(--fw-bold);" id="chart-title">当年按月收入</div>
+        <div class="legend">
+          <span><i style="background:var(--green)"></i>已收</span>
+          <span><i style="background:var(--amber)"></i>未收</span>
+        </div>
+      </div>
+      <div id="chart"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-head">
+        <div style="font-size:var(--fs-base);font-weight:var(--fw-bold);" id="mc-title">当年每月单数</div>
+        <div class="legend">
+          <span><i style="background:var(--green)"></i>已结</span>
+          <span><i style="background:var(--amber)"></i>未结</span>
+        </div>
+      </div>
+      <div id="month-counts"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-head"><div style="font-size:var(--fs-base);font-weight:var(--fw-bold);">客户收入 Top 5</div></div>
+      <div id="top-clients"></div>
+    </div>
+  </section>
+
+  <!-- 台账面板 -->
+  <section class="panel" id="panel-ledger">
+    <h3 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>档期台账</h3>
+    <div class="filters">
+      <input type="text" id="f-keyword" placeholder="搜索客户 / 项目">
+      <select id="f-category"><option value="">全部类型</option></select>
+      <select id="f-status">
+        <option value="">全部状态</option>
+        <option value="settled">已收齐</option>
+        <option value="unsettled">待收</option>
+      </select>
+      <select id="f-year"><option value="">全部年份</option></select>
+    </div>
+    <div class="ledger">
+      <div class="count" id="ledger-count"></div>
+      <div class="ledger-cards" id="ledger-cards"></div>
+    </div>
+  </section>
+</div>
+
+<!-- 当日档期弹窗 -->
+<div class="drawer-mask" id="drawer-mask">
+  <div class="drawer" id="drawer">
+    <div class="dh">
+      <h3 id="drawer-date">—</h3>
+      <button class="close" id="drawer-close">×</button>
+    </div>
+    <div class="db" id="drawer-body"></div>
+  </div>
+</div>
+
+<!-- 表单弹窗 -->
+<div class="modal-mask" id="form-mask">
+  <div class="modal">
+    <div class="mh"><span id="form-title">新建档期</span><button class="close" id="form-close">×</button></div>
+    <div class="mb">
+      <div class="field">
+        <label>档期日期 *</label>
+        <input type="date" id="f-date">
+        <div class="err" id="e-date" role="alert">请选择有效的档期日期</div>
+      </div>
+      <div class="field">
+        <label>约定回款日（默认同档期日期）</label>
+        <input type="date" id="f-due">
+      </div>
+      <div class="field">
+        <label>客户名称 *</label>
+        <input type="text" id="f-client" list="client-list" placeholder="选择或输入客户名称">
+        <datalist id="client-list"><option value="温德姆"><option value="晨溪宴"><option value="吾悦星悦"><option value="直单客户"></datalist>
+        <div class="err" id="e-client" role="alert">请填写客户名称</div>
+      </div>
+      <div class="field">
+        <label>项目名称 *</label>
+        <input type="text" id="f-project" list="project-list" placeholder="选择或输入项目名称">
+        <datalist id="project-list"><option value="婚礼跟拍"><option value="订婚"><option value="寿宴/生日宴"></datalist>
+        <div class="err" id="e-project" role="alert">请填写项目名称</div>
+      </div>
+      <div class="field">
+        <label>类型</label>
+        <input type="text" id="f-cat" list="cat-list" placeholder="选择或输入新类型">
+        <datalist id="cat-list"></datalist>
+      </div>
+      <div class="field">
+        <label>合同金额（¥，选填）</label>
+        <input type="number" id="f-amount" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+        <div class="err" id="e-amount" role="alert">金额需为不小于 0 的数字</div>
+      </div>
+      <div class="field">
+        <div class="switch-row">
+          <span class="sl">收款记录（支持定金 / 尾款分期）</span>
+          <button class="btn ghost sm" id="btn-add-payment" type="button">+ 添加收款</button>
+        </div>
+        <div id="payments-list" class="payments-list"></div>
+        <div class="pay-total" id="pay-total"></div>
+      </div>
+      <div class="field">
+        <label>备注</label>
+        <textarea id="f-note" placeholder="注意事项、场地、联系人等"></textarea>
+      </div>
+    </div>
+    <div class="mf">
+      <button class="btn ghost" id="form-cancel">取消</button>
+      <button class="btn primary" id="form-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="modal-mask" id="confirm-mask">
+  <div class="modal" style="max-width:360px;">
+    <div class="mh"><span id="confirm-title">确认</span><button class="close" id="confirm-close">×</button></div>
+    <div class="mb" id="confirm-text" style="font-size:var(--fs-base);color:var(--txt2);"></div>
+    <div class="mf">
+      <button class="btn ghost" id="confirm-cancel">取消</button>
+      <button class="btn danger" id="confirm-ok">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- 记录收款弹窗（支持部分收款） -->
+<div class="modal-mask" id="settle-mask">
+  <div class="modal" style="max-width:380px;">
+    <div class="mh"><span id="settle-title">记录收款</span><button class="close" id="settle-close">×</button></div>
+    <div class="mb">
+      <div class="settle-info" id="settle-info"></div>
+      <div class="field" style="margin-top:14px;">
+        <label>本次收款金额（¥）*</label>
+        <input type="number" id="settle-amount-input" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+        <div class="err" id="settle-amount-err" style="display:none;" role="alert">请输入大于 0 的金额</div>
+      </div>
+      <div class="field">
+        <label>收款日期</label>
+        <input type="date" id="settle-date-input">
+      </div>
+    </div>
+    <div class="mf">
+      <button class="btn ghost" id="settle-cancel">取消</button>
+      <button class="btn primary" id="settle-ok">确认收款</button>
+    </div>
+  </div>
+</div>
+
+<!-- 清空最终确认弹窗（输入口令） -->
+<div class="modal-mask" id="clear-mask">
+  <div class="modal" style="max-width:380px;">
+    <div class="mh"><span>最终确认 · 清空数据</span><button class="close" id="clear-close">×</button></div>
+    <div class="mb">
+      <p style="font-size:var(--fs-base);color:var(--txt2);margin:0 0 10px;">此操作将永久删除全部 <b id="clear-count" style="color:var(--red-text);">0</b> 条档期记录，且无法恢复。</p>
+      <p style="font-size:var(--fs-md);color:var(--txt2);margin:0 0 8px;">请在下方输入「<b style="color:var(--red-text);">确认清空</b>」以解锁删除按钮：</p>
+      <input type="text" id="clear-input" placeholder="确认清空" autocomplete="off" style="width:100%;box-sizing:border-box;">
+    </div>
+    <div class="mf">
+      <button class="btn ghost" id="clear-cancel">取消</button>
+      <button class="btn danger" id="clear-final" disabled>删除全部数据</button>
+    </div>
+  </div>
+</div>
+
+<!-- 存储与同步弹窗 -->
+<div class="modal-mask" id="cloud-mask">
+  <div class="modal" style="max-width:380px;">
+    <div class="mh"><span>存储与同步</span><button class="close" id="cloud-close">×</button></div>
+    <div class="mb" id="cloud-body">
+      <div class="field" id="cloud-mode-row">
+        <div class="switch-row">
+          <span class="sl">存储模式</span>
+          <button class="btn ghost sm" id="cloud-mode-toggle">切换为云端</button>
+        </div>
+        <p style="font-size:var(--fs-sm);color:var(--txt2);margin:6px 0 0;">当前：<b id="cloud-mode-text">单机模式</b>，数据只保存在本机浏览器；切到云端模式并登录后，数据保存到自己的服务器并镜像到 Supabase。</p>
+      </div>
+      <div id="cloud-auth" style="display:none;">
+        <div class="field">
+          <label>邮箱</label>
+          <input type="email" id="cloud-email" placeholder="your@email.com">
+        </div>
+        <div class="field">
+          <label>密码</label>
+          <input type="password" id="cloud-pwd" placeholder="密码">
+        </div>
+        <div class="field" id="cloud-auth-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn primary" id="cloud-login">登录</button>
+          <button class="btn ghost" id="cloud-register">注册新账号</button>
+        </div>
+        <p style="font-size:var(--fs-sm);color:var(--txt2);margin:6px 0 0;">登录后数据同步到自己的服务器，并自动镜像一份到 Supabase。</p>
+      </div>
+      <div id="cloud-logged" style="display:none;">
+        <p style="font-size:var(--fs-md);color:var(--txt2);margin:0 0 6px;">已登录：<b id="cloud-user-email"></b></p>
+        <p style="font-size:var(--fs-sm);color:var(--txt2);margin:0 0 12px;" id="cloud-mirror-info"></p>
+        <div class="field" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn primary" id="cloud-sync-now">立即同步</button>
+          <button class="btn ghost" id="cloud-retry-mirror" style="display:none;">重试镜像</button>
+          <button class="btn ghost" id="cloud-logout">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 资料库管理弹窗 -->
+<div class="modal-mask" id="cat-mask">
+  <div class="modal">
+    <div class="mh"><span>资料库管理</span><button class="close" id="cat-close">×</button></div>
+    <div class="mb">
+      <div class="set-title">类型标签</div>
+      <div class="cat-add"><input type="text" id="cat-new" placeholder="输入新类型名称" maxlength="20"><button class="btn primary" id="cat-add-btn">添加</button></div>
+      <div id="cat-list-manage" class="cat-list"></div>
+
+      <div class="set-title" style="margin-top:18px;">客户库</div>
+      <div class="cat-add"><input type="text" id="client-new" placeholder="新增客户名称" maxlength="30"><button class="btn primary" id="client-add-btn">添加</button></div>
+      <div id="client-list-manage" class="cat-list"></div>
+
+      <div class="set-title" style="margin-top:18px;">项目库</div>
+      <div class="cat-add"><input type="text" id="project-new" placeholder="新增项目名称" maxlength="30"><button class="btn primary" id="project-add-btn">添加</button></div>
+      <div id="project-list-manage" class="cat-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 回收站 -->
+<div class="modal-mask" id="trash-mask">
+  <div class="modal">
+    <div class="mh"><span>回收站 <small style="color:var(--txt2);font-weight:var(--fw-normal);">（30 天内可恢复）</small></span><button class="close" id="trash-close">×</button></div>
+    <div class="mb">
+      <div id="trash-list" class="trash-list"></div>
+      <div id="trash-empty" class="trash-empty">回收站为空</div>
+    </div>
+  </div>
+</div>
+
+<!-- 滚轮日期选择器 -->
+<div class="wheel-mask" id="wheel-mask"></div>
+<div class="wheel-drawer" id="wheel-drawer">
+  <div class="wheel-head">
+    <button id="wheel-cancel">取消</button>
+    <span>选择日期</span>
+    <button id="wheel-ok" style="color:var(--accent-text);font-weight:var(--fw-bold);">确定</button>
+  </div>
+  <div class="wheel-body">
+    <div class="wheel-highlight"></div>
+    <div class="wheel-col" id="wheel-year"><div class="wheel-items"></div></div>
+    <div class="wheel-col" id="wheel-month"><div class="wheel-items"></div></div>
+    <div class="wheel-col" id="wheel-day"><div class="wheel-items"></div></div>
+  </div>
+</div>
+
+<script src="js/merge.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

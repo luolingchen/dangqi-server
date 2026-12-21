@@ -1,0 +1,18 @@
+# 依赖与构建产物
+node_modules/
+*.log
+
+# 运行数据（SQLite 库、备份、上传）
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# 环境变量与机密（含 Supabase service_role key）
+.env
+deploy/.env
+
+# 临时文件
+_tmp/
+_probe_*
+tests/e2e/_shots/

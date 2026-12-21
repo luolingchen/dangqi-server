@@ -1,0 +1,8 @@
+.git
+data
+_tmp
+tests
+*.db
+*.db-wal
+*.db-shm
+deploy/.env
