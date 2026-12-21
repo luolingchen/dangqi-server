@@ -370,7 +370,8 @@
       var inner='<span class="dnum">'+c.d+'</span>';
       var evs=map[dateStr];
       if(!c.other && evs){
-        var allSettled=evs.every(function(e){return isFullySettled(e)||noCollect(e);});
+        // 只有「真正收齐」才标绿；合同金额为 0 且无收款、或尚有未结款的，一律按「有档期」暖橙色显示
+        var allSettled=evs.every(function(e){return isFullySettled(e);});
         cls+=(allSettled?' all-settled':' has-events');
         var dayAmt=0;
         evs.forEach(function(e){dayAmt+=e.amount;});
@@ -555,7 +556,8 @@
         var settled=isFullySettled(e);
         var noNeed=noCollect(e);
         var payCount=paymentsOf(e).length;
-        var badge=settled?'<span class="badge-st s">已收齐</span>':(noNeed?'<span class="badge-st s">无需收款</span>':'<span class="badge-st u">待收</span>');
+        // 已收齐=绿；合同金额为 0（无需收款）与未结款=橙
+        var badge=settled?'<span class="badge-st s">已收齐</span>':'<span class="badge-st u">'+(noNeed?'无需收款':'待收')+'</span>';
         var dd=normDate(e.date);
         var p=dd?dd.split('-'):['','',''];
         var dayLabel=dd?(''+(+p[2])):'—';
@@ -572,17 +574,17 @@
             '<div class="lg-main"><div class="lg-title"><span class="tt">'+esc(e.project)+'</span>'+badge+'</div>'+
             '<div class="lg-sub">'+esc(e.client)+' · '+esc(e.category)+'</div></div>'+
             '<div class="lg-amt-wrap">'+
-              '<div class="lg-amt">'+fmtMoney(e.amount)+'</div>'+
-              '<div class="lg-amt-sub '+(settled||noNeed?'c-green':'c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收 '+rem))+'</div>'+
+              '<div class="lg-amt'+(settled?'':' c-amber')+'">'+fmtMoney(e.amount)+'</div>'+
+              '<div class="lg-amt-sub '+(settled?'c-green':'c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收 '+rem))+'</div>'+
             '</div>'+
             '<svg class="lg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'+
           '</div>'+
           '<div class="lg-body">'+
             '<div class="lg-grid">'+
-              '<div class="lg-cell"><div class="lbl">合同金额</div><div class="val">'+fmtMoney(e.amount)+'</div></div>'+
+              '<div class="lg-cell"><div class="lbl">合同金额</div><div class="val'+(settled?'':' c-amber')+'">'+fmtMoney(e.amount)+'</div></div>'+
               '<div class="lg-cell"><div class="lbl">已收</div><div class="val c-green">'+rec+'</div></div>'+
               '<div class="lg-cell"><div class="lbl">待收</div><div class="val c-amber">'+(noNeed?'—':rem)+'</div></div>'+
-              '<div class="lg-cell"><div class="lbl">结账状态</div><div class="val">'+(settled?'已收齐':(noNeed?'无需收款':'待收'))+'</div></div>'+
+              '<div class="lg-cell"><div class="lbl">结账状态</div><div class="val'+(settled?'':' c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收'))+'</div></div>'+
               ((normDate(e.dueDate)&&normDate(e.dueDate)!==dd)?'<div class="lg-cell"><div class="lbl">约定回款日</div><div class="val">'+normDate(e.dueDate)+'</div></div>':'')+
               (e.settleDate?'<div class="lg-cell"><div class="lbl">收齐日期</div><div class="val">'+e.settleDate+'</div></div>':'')+
               payCell+noteCell+
@@ -630,7 +632,7 @@
         var dueShow=normDate(e.dueDate)&&normDate(e.dueDate)!==normDate(e.date)?('<span>约定回款：'+normDate(e.dueDate)+'</span>'):'';
         html+='<div class="day-ev">'+
           '<div class="de-top"><div><div class="de-title">'+esc(e.project)+'</div><div class="de-client">'+esc(e.client)+'</div></div>'+
-          '<span class="badge-st '+(full||noNeed?'s':'u')+'">'+(full?'已收齐':(noNeed?'无需收款':'待收'))+'</span></div>'+
+          '<span class="badge-st '+(full?'s':'u')+'">'+(full?'已收齐':(noNeed?'无需收款':'待收'))+'</span></div>'+
           '<div class="de-meta"><span>类型：'+esc(e.category)+'</span><span>合同金额：'+fmtMoney(e.amount)+'</span>'+
           '<span class="c-green">已收：'+fmtMoney(rec)+'</span>'+(needsCollect(e)?'<span class="c-amber">待收：'+fmtMoney(rem)+'</span>':'')+'</div>'+
           (dueShow?'<div class="de-meta">'+dueShow+'</div>':'')+

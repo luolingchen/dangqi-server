@@ -84,6 +84,15 @@ async function scenarioCore(browser) {
   check(/逾期未结2 笔未收回¥8,000/.test(today.remind.replace(/\s+/g, '')) || (/逾期未结/.test(today.remind) && /2 笔未收回/.test(today.remind) && /¥8,000/.test(today.remind)), '提醒区：逾期 2 笔 ¥8,000（不含 z1）', today.remind.replace(/\s+/g, ' ').slice(0, 80));
   check(/30天内待结/.test(today.remind) && /3 笔将到期/.test(today.remind) && /¥18,000/.test(today.remind), '提醒区：30天内待结 3 笔 ¥18,000（按 dueDate：f1 8000 + p1 9000 + 今日到期 t1 1000）', '');
 
+  // --- 颜色口径：合同金额为 0 的 / 没有结款的 → 橙色；真正收齐 → 绿色 ---
+  const colorCls = await page.evaluate((ds) => {
+    const get = (d) => { const c = document.querySelector(`.cell[data-date="${d}"]:not(.other)`); if (!c) return 'no-cell'; if (c.classList.contains('all-settled')) return 'all-settled'; if (c.classList.contains('has-events')) return 'has-events'; return ''; };
+    return { zero: get(ds.z1), unpaid: get(ds.l1), paid: get(ds.r1) };
+  }, { z1: addDays(-5), l1: addDays(-4), r1: addDays(-2) });
+  check(colorCls.zero === 'has-events', '月历：合同金额为 0 的档期 → 橙色（has-events）', JSON.stringify(colorCls.zero));
+  check(colorCls.unpaid === 'has-events', '月历：没有结款的档期 → 橙色（has-events）', JSON.stringify(colorCls.unpaid));
+  check(colorCls.paid === 'all-settled', '月历：真正收齐（0 金额但已收款）→ 绿色（all-settled）', JSON.stringify(colorCls.paid));
+
   // --- 统计口径 ---
   await page.click('[data-tab="stat"]');
   await sleep(300);
@@ -172,6 +181,11 @@ async function scenarioCore(browser) {
   // --- 编辑改日期：回款日自动跟随 + 手动改回款日 ---
   await page.click('[data-tab="ledger"]');
   await sleep(300);
+  const lgBadges = await page.evaluate(() => Array.from(document.querySelectorAll('#ledger-cards .lg-card')).map(c => ({ t: c.querySelector('.lg-sub').textContent, b: c.querySelector('.badge-st').textContent, cls: c.querySelector('.badge-st').className, amt: c.querySelector('.lg-amt').className, sub: c.querySelector('.lg-amt-sub').className })));
+  const lgFind = (name) => lgBadges.find(x => x.t.indexOf(name) >= 0) || {};
+  check(lgFind('搭班客户').b === '无需收款' && /\bu\b/.test(lgFind('搭班客户').cls || '') && /c-amber/.test(lgFind('搭班客户').amt || '') && /c-amber/.test(lgFind('搭班客户').sub || ''), '台账：合同金额 0 的档期 → 橙色（徽标/金额/副行）', JSON.stringify(lgFind('搭班客户')));
+  check(lgFind('今日客户').b === '待收' && /\bu\b/.test(lgFind('今日客户').cls || '') && /c-amber/.test(lgFind('今日客户').amt || ''), '台账：没有结款的档期 → 橙色（徽标/金额）', JSON.stringify(lgFind('今日客户')));
+  check(lgFind('只收款客户').b === '已收齐' && /\bs\b/.test(lgFind('只收款客户').cls || '') && !/c-amber/.test(lgFind('只收款客户').amt || ''), '台账：已收齐档期仍为绿色（金额默认色）', JSON.stringify(lgFind('只收款客户')));
   // 台账行是折叠卡片：先展开对应卡片，再点编辑
   await page.evaluate(() => { const b = document.querySelector('#ledger-cards [data-edit="o1"]'); b.closest('.lg-card').querySelector('.lg-head').click(); });
   await sleep(250);
