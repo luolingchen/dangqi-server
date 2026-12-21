@@ -47,10 +47,11 @@
   function load(){
     try{
       var raw=localStorage.getItem(KEY);
+      // 首次进入保持干净：不预置任何演示档期，界面为空台账（等用户自己新建/登录拉取）
       if(raw){events=JSON.parse(raw); if(!Array.isArray(events))events=[];}
-      else {seed();}
+      else {events=[];}
       events.forEach(migrateEvent);
-    }catch(e){events=[];seed();}
+    }catch(e){events=[];}
     try{
       var c=localStorage.getItem(CAT_KEY);
       if(c){var arr=JSON.parse(c); if(Array.isArray(arr)&&arr.length)categories=arr;}
@@ -94,7 +95,6 @@
       notifySaveError(err);
       return false;
     }
-    try{ localStorage.removeItem('wb_dangqi_seed_demo'); }catch(e){}   // 用户真实保存过 → 示例数据标记失效
     if(typeof store!=='undefined' && store && store.schedulePush) store.schedulePush();
     return true;
   }
@@ -106,19 +106,7 @@
     var quota=!!(err&&(err.name==='QuotaExceededError'||err.name==='NS_ERROR_DOM_QUOTA_REACHED'||err.code===22||err.code===1014));
     toast(quota?'本地存储已满，本次改动可能未保存，请立即「导出 JSON」备份':'浏览器禁止本地存储（无痕模式？），改动未保存，请立即「导出 JSON」备份','error');
   }
-  function seed(){
-    events=[
-      {id:uid(),date:'2026-07-30',client:'星河文化传媒',project:'品牌发布会跟拍',category:'拍摄',amount:8000,payments:[],note:'含三机位，需提前踩点',createdAt:now(),updatedAt:now()},
-      {id:uid(),date:'2026-08-06',client:'王女士',project:'婚礼跟拍',category:'拍摄',amount:12000,payments:[{amount:12000,date:'2026-08-06'}],note:'全天单',createdAt:now(),updatedAt:now()},
-      {id:uid(),date:'2026-08-06',client:'李先生',project:'宝宝宴跟拍',category:'拍摄',amount:3000,payments:[],createdAt:now(),updatedAt:now()},
-      {id:uid(),date:'2026-08-10',client:'蓝海科技',project:'年度会议拍摄',category:'会议',amount:6000,payments:[],note:'需出快剪',createdAt:now(),updatedAt:now()},
-      {id:uid(),date:'2026-08-18',client:'璀璨演艺',project:'音乐节商演',category:'商演',amount:15000,payments:[{amount:15000,date:'2026-08-01'}],createdAt:now(),updatedAt:now()}
-    ];
-    events.forEach(migrateEvent);
-    save();
-    // 标记「当前只是首次打开的示例数据」：云端同步时不把示例当成用户真实档期上传（用户任何一次真实保存会清掉此标记）
-    try{ localStorage.setItem('wb_dangqi_seed_demo','1'); }catch(e){}
-  }
+  // 注：首次进入不再预置演示档期（旧版 seed() 已移除），新用户进来是空台账
   function uid(){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
   function now(){return new Date().toISOString();}
   // 收款模型：payments 为多次收款记录；received 为已收合计；remaining 为待收

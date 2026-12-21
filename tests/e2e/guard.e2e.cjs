@@ -78,6 +78,18 @@ async function run(browser, label, injectQuota) {
   const icon = await page.$eval('link[rel="icon"]', el => el.getAttribute('href')).catch(() => null);
   check(!!icon && icon.indexOf('data:image/svg+xml') === 0, 'favicon 为内嵌 SVG', icon ? icon.slice(0, 30) + '…' : '缺失');
 
+  // 场景 B：空台账启动不再自动写 localStorage，用 UI 新建一条档期来触发 save() 的写入（命中配额注入）
+  if (injectQuota) {
+    await page.click('.cell.today:not(.other)');
+    await new Promise(r => setTimeout(r, 350));
+    await page.click('#drawer-new');
+    await new Promise(r => setTimeout(r, 250));
+    await page.type('#f-client', '配额测试客户');
+    await page.evaluate(() => { document.getElementById('f-project').value = '配额测试项目'; });
+    await page.click('#form-save');
+    await new Promise(r => setTimeout(r, 300));
+  }
+
   // 4. 存储行为
   const state = await page.evaluate(() => {
     const keys = Object.keys(localStorage).filter(k => k.indexOf('wb_dangqi') === 0);
@@ -96,7 +108,8 @@ async function run(browser, label, injectQuota) {
     check(state.toast.length > 0, '写入失败时给出可见提示', state.toast.slice(0, 40) || '（无提示）');
     check(/导出|备份/.test(state.toast), '提示中包含备份引导', '');
   } else {
-    check(state.keys.length >= 5, '数据已落盘 localStorage', state.keys.length + ' 个键');
+    const evRaw = await page.evaluate(() => localStorage.getItem('wb_dangqi_events'));
+    check(evRaw === null, '首次进入为空台账：不预置演示档期', evRaw === null ? 'wb_dangqi_events 未写入' : evRaw.slice(0, 60));
     check(!state.toast.length, '正常路径不弹错误提示', state.toast ? '（意外提示：' + state.toast + '）' : '干净');
   }
 

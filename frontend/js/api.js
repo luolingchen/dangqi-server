@@ -24,12 +24,9 @@
     } catch (e) {}
   }
 
-  function isSeedDemo() { try { return localStorage.getItem('wb_dangqi_seed_demo') === '1'; } catch (e) { return false; } }
-
   function localData() {
     return {
-      // 首次打开的示例数据不算用户真实档期：不参与上传，登录后会被账号数据替换
-      events: isSeedDemo() ? [] : readJson('wb_dangqi_events', []),
+      events: readJson('wb_dangqi_events', []),
       categories: readJson('wb_dangqi_categories', []),
       clients: readJson('wb_dangqi_clients', []),
       projects: readJson('wb_dangqi_projects', []),
@@ -42,7 +39,6 @@
 
   function writeLocalData(d) {
     try {
-      localStorage.removeItem('wb_dangqi_seed_demo');   // 已被账号/服务端数据替换
       localStorage.setItem('wb_dangqi_events', JSON.stringify(d.events || []));
       localStorage.setItem('wb_dangqi_categories', JSON.stringify(d.categories || []));
       localStorage.setItem('wb_dangqi_clients', JSON.stringify(d.clients || []));
