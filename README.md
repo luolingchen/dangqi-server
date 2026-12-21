@@ -51,9 +51,9 @@ Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, upda
 需要 Node ≥ 22.5（使用内置 `node:sqlite`；生产镜像用 Node 24）。
 
 ```bash
-# 方式 A：后端顺带托管前端（开发/自测）
-STATIC_DIR=frontend PORT=8080 DB_PATH=data/dangqi.db node backend/server.js
-# 打开 http://127.0.0.1:8080/
+# 方式 A：后端顺带托管前端（开发/自测，默认端口 8088）
+STATIC_DIR=frontend PORT=8088 DB_PATH=data/dangqi.db node backend/server.js
+# 打开 http://127.0.0.1:8088/
 
 # 方式 B：任意静态服务器托管 frontend/，并把 /api 反代到后端
 ```
@@ -76,23 +76,40 @@ node tests/e2e/fix-regression.e2e.cjs # 49 项（UI 回归 + 配置 tombstone + 
 
 ### 方式一：Docker Compose + Caddy（推荐，一条命令）
 
+**在云服务器（Ubuntu，root 或 sudo）上依次执行**（公开仓库，无需登录）：
+
 ```bash
-# 1) 把整个 dangqi-server 目录传到服务器（如 /opt/dangqi-server）
-scp -r dangqi-server root@<公网IP>:/opt/
+# 0) 还没装 Docker 的话先装（已装可跳过）
+curl -fsSL https://get.docker.com | sudo sh -s -- --mirror Aliyun
 
-# 2) 首次生成配置
-cd /opt/dangqi-server/deploy && cp .env.example .env && vim .env
+# 1) 拉代码
+sudo git clone https://github.com/luolingchen/dangqi-server.git /opt/dangqi-server
 
-# 3) 启动
-bash deploy.sh          # 等价于 docker compose up -d --build
+# 2) 生成配置（DOMAIN=:80、HTTP_PORT=8088 已是默认；只需补 Supabase 两项）
+cd /opt/dangqi-server/deploy && sudo cp .env.example .env
+sudo nano .env
+#   SUPABASE_URL=https://stiohfqxwytymkhigemb.supabase.co
+#   SUPABASE_SERVICE_KEY=sb_secret_你的key
+
+# 3) 放行端口（云厂商安全组里也要放行 8088/TCP）
+sudo ufw allow 8088/tcp 2>/dev/null || true
+
+# 4) 启动
+sudo bash deploy.sh      # 等价于 docker compose up -d --build
+
+# 5) 验收
+curl http://127.0.0.1:8088/api/healthz
+#   浏览器打开 http://<服务器公网IP>:8088
 ```
+
+也可以继续用 `scp -r dangqi-server root@<公网IP>:/opt/` 上传本地目录（`.env` 与 `data/` 不会被 .dockerignore 打进镜像，但请确认没有误传到公开位置）。
 
 `.env` 两种典型填法：
 
 | 场景 | DOMAIN | HTTP_PORT / HTTPS_PORT | 访问方式 |
 |---|---|---|---|
 | 有域名 | `dangqi.example.com`（A 记录指向服务器公网 IP，安全组放行 80/443） | `80` / `443` | `https://dangqi.example.com`（Caddy 自动证书） |
-| 只有公网 IP / 自定义端口 | `:80`（保持默认，纯 HTTP） | `HTTP_PORT=8088`（自定义），HTTPS_PORT 随意 | `http://<公网IP>:8088` |
+| 只有公网 IP / 自定义端口 | `:80`（保持默认，纯 HTTP） | `HTTP_PORT=8088`（默认），HTTPS_PORT 随意 | `http://<公网IP>:8088` |
 
 - `api` 容器不直接暴露端口，只经 Caddy 反代 `/api/*`；前端静态文件由 Caddy 以只读方式直接托管（前后端分离）。
 - 数据库文件在命名卷 `dangqi-data`（容器内 `/data/dangqi.db`）。

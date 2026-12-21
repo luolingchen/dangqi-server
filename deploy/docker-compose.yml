@@ -2,7 +2,7 @@
 #   cd deploy && cp .env.example .env && 按需修改 .env && docker compose up -d --build
 # 说明：
 #   - DOMAIN 填域名（如 dangqi.example.com）→ Caddy 自动申请 HTTPS 证书，走 80/443；
-#   - 只有公网 IP / 想用自定义端口 → DOMAIN=:80（纯 HTTP，把 HTTP_PORT 改成想要的端口）；
+#   - 只有公网 IP / 想用自定义端口 → DOMAIN=:80（纯 HTTP，HTTP_PORT 默认 8088，即 http://<公网IP>:8088）；
 #   - api 不直接对外暴露端口，只通过 Caddy 反代 /api/*；
 #   - frontend 静态目录以只读方式挂进 caddy 的 /srv（前后端分离，前端可单独替换/上 CDN）。
 services:
@@ -37,7 +37,7 @@ services:
     depends_on:
       - api
     ports:
-      - "${HTTP_PORT:-80}:80"
+      - "${HTTP_PORT:-8088}:80"
       - "${HTTPS_PORT:-443}:443"
       - "${HTTPS_PORT:-443}:443/udp"
     environment:
