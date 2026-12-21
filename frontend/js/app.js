@@ -23,6 +23,7 @@
   var projectOptions=['婚礼跟拍','订婚','寿宴/生日宴'];
   var viewYear, viewMonth; // month 0-indexed
   var calAnim='';          // 切月方向动效：'' | 'prev' | 'next'
+  var chartMode=(function(){ try{ return localStorage.getItem('wb_dangqi_chart_mode')==='real'?'real':'contract'; }catch(e){ return 'contract'; } })(); // 柱状图口径：'contract' 合同额(已收/未收) | 'real' 实收
   var editingId=null, formDate=null, formPayments=[];
   var WK=['一','二','三','四','五','六','日'];
 
@@ -33,11 +34,14 @@
   function pad(n){return n<10?'0'+n:''+n;}
   function ymd(y,m,d){return y+'-'+pad(m+1)+'-'+pad(d);}
   function daysInMonth(y,m){return new Date(y,m+1,0).getDate();}
-  function fmtMoney(n){
+  // 纯文本金额（toast / confirm / 属性 / textContent / SVG 文本）：'¥12,000'
+  function fmtMoneyText(n){
     var v=Number(n)||0;
     var s=v.toLocaleString('zh-CN',{minimumFractionDigits:0,maximumFractionDigits:2});
     return '¥'+s;
   }
+  // HTML 金额：¥ 符号用 <span class="cur"> 略缩小一号，数字更突出（仅用于 innerHTML 场景）
+  function fmtMoney(n){ return '<span class="cur">¥</span>'+fmtMoneyText(n).slice(1); }
   // 客户缩略名（日历角标用）：去掉称谓后缀后取前 2 个字（王女士→王，欧阳女士→欧阳，星河文化传媒→星河）
   function abbrClient(name){
     var s=String(name==null?'':name).replace(/\s+/g,'');
@@ -293,7 +297,7 @@
       if(tod.length) seg.push('<b class="c-accent">今日 '+tod.length+'</b>');
       if(soon.length) seg.push('<b class="c-amber">7日内 '+soon.length+'</b>');
       sumText.innerHTML=seg.join(' · ');
-      sumAmt.textContent='待收 '+fmtMoney(pending.reduce(function(s,e){return s+remaining(e);},0));
+      sumAmt.textContent='待收 '+fmtMoneyText(pending.reduce(function(s,e){return s+remaining(e);},0));
     }
     var sumBtn=document.getElementById('today-toggle');
     if(sumBtn&&!sumBtn.dataset.bound){
@@ -351,7 +355,7 @@
     if(e.isSettled)e.settleDate=lastPay(e)?lastPay(e).date:e.settleDate;
     e.updatedAt=now();
     save();closeSettleModal();renderAll();
-    toast('已收款 '+fmtMoney(amt));
+    toast('已收款 '+fmtMoneyText(amt));
   }
 
   // ---------- 日历 ----------
@@ -553,19 +557,25 @@
     var up=d>0;
     return '<span class="delta '+(up?'up':'down')+'">'+(up?'▲':'▼')+' '+Math.abs(d).toFixed(1)+'%</span><span class="delta-lbl">较'+label+'</span>';
   }
+  // 柱状图：支持「合同额 / 实收」两种口径切换（chartMode）
   function renderChart(){
-    var data=[]; var max=0;
+    var isReal=chartMode==='real';
+    var data=[]; var max=0, aSum=0, rSum=0;
     for(var m=0;m<12;m++){
       var s=monthStats(viewYear,m);
-      data.push(s); if(s.total>max)max=s.total;
+      data.push(s); aSum+=s.total; rSum+=s.settled;
+      var v=isReal?s.settled:s.total; if(v>max)max=v;
     }
     if(max===0)max=1;
-    document.getElementById('chart-title').textContent=viewYear+'年 按月合同额（已收/未收）';
+    document.getElementById('chart-title').textContent=isReal?(viewYear+'年 按月实收'):(viewYear+'年 按月合同额（已收/未收）');
+    // 同步切换按钮状态与图例
+    document.querySelectorAll('#chart-mode button').forEach(function(b){ var on=b.getAttribute('data-cm')===chartMode; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on?'true':'false'); });
+    var lgu=document.getElementById('legend-un'); if(lgu) lgu.style.display=isReal?'none':'';
     var W=680,H=260,padL=44,padB=26,padT=34,padR=10;
     var plotW=W-padL-padR, plotH=H-padT-padB;
     var bw=plotW/12*0.6, gap=plotW/12;
-    var aSum=0,rSum=0; data.forEach(function(s){aSum+=s.total;rSum+=s.settled;});
-    var svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;" role="img" aria-label="'+esc(viewYear+'年按月合同额柱状图，全年合同 '+fmtMoney(aSum)+'，已收 '+fmtMoney(rSum))+'">';
+    var aria=isReal?(viewYear+'年按月实收柱状图，全年实收 '+fmtMoneyText(rSum)):(viewYear+'年按月合同额柱状图，全年合同 '+fmtMoneyText(aSum)+'，已收 '+fmtMoneyText(rSum));
+    var svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;" role="img" aria-label="'+esc(aria)+'">';
     // y grid
     var steps=4;
     for(var i=0;i<=steps;i++){
@@ -577,14 +587,26 @@
     for(var m2=0;m2<12;m2++){
       var s2=data[m2];
       var x=padL+gap*m2+(gap-bw)/2;
-      var tot2=s2.total, rec2=Math.min(s2.settled,tot2);
-      var hS=tot2>0?(rec2/max)*plotH:0, hU=tot2>0?((tot2-rec2)/max)*plotH:0;
       var yBase=padT+plotH;
-      if(hS>0) svg+='<rect x="'+x+'" y="'+(yBase-hS-hU)+'" width="'+bw+'" height="'+hS+'" rx="2" fill="#34d399"/>';
-      if(hU>0) svg+='<rect x="'+x+'" y="'+(yBase-hU)+'" width="'+bw+'" height="'+hU+'" rx="2" fill="#fbbf24"/>';
-      svg+='<text x="'+(x+bw/2)+'" y="'+(yBase+16)+'" fill="#9aa3b2" font-size="12" text-anchor="middle">'+(m2+1)+'月</text>';
-      if(s2.total>0) svg+='<text x="'+(x+bw/2)+'" y="'+(yBase-hS-hU-8)+'" fill="#e6e9ef" font-weight="700" font-size="12" text-anchor="middle">'+fmtMoney(s2.total).replace('¥','')+'</text>';
-      svg+='<rect x="'+(padL+gap*m2)+'" y="'+padT+'" width="'+gap+'" height="'+plotH+'" fill="transparent" data-tip="'+esc(viewYear+'年'+(m2+1)+'月 · 合同 '+fmtMoney(s2.total)+' · 已收 '+fmtMoney(s2.settled)+' · 未收 '+fmtMoney(s2.un))+'"/>';
+      var tipTxt;
+      if(isReal){
+        // 实收口径：只画已到账的单色柱，柱顶标注实收额
+        var hR=s2.settled>0?(s2.settled/max)*plotH:0;
+        if(hR>0) svg+='<rect x="'+x+'" y="'+(yBase-hR)+'" width="'+bw+'" height="'+hR+'" rx="2" fill="#34d399"/>';
+        svg+='<text x="'+(x+bw/2)+'" y="'+(yBase+16)+'" fill="#9aa3b2" font-size="12" text-anchor="middle">'+(m2+1)+'月</text>';
+        if(s2.settled>0) svg+='<text x="'+(x+bw/2)+'" y="'+(yBase-hR-8)+'" fill="#e6e9ef" font-weight="700" font-size="12" text-anchor="middle">'+fmtMoneyText(s2.settled).slice(1)+'</text>';
+        tipTxt=viewYear+'年'+(m2+1)+'月 · 实收 '+fmtMoneyText(s2.settled)+'（合同 '+fmtMoneyText(s2.total)+' · 未收 '+fmtMoneyText(s2.un)+'）';
+      }else{
+        // 合同额口径：绿色=已收，琥珀色=未收，堆叠到合同总额
+        var tot2=s2.total, rec2=Math.min(s2.settled,tot2);
+        var hS=tot2>0?(rec2/max)*plotH:0, hU=tot2>0?((tot2-rec2)/max)*plotH:0;
+        if(hS>0) svg+='<rect x="'+x+'" y="'+(yBase-hS-hU)+'" width="'+bw+'" height="'+hS+'" rx="2" fill="#34d399"/>';
+        if(hU>0) svg+='<rect x="'+x+'" y="'+(yBase-hU)+'" width="'+bw+'" height="'+hU+'" rx="2" fill="#fbbf24"/>';
+        svg+='<text x="'+(x+bw/2)+'" y="'+(yBase+16)+'" fill="#9aa3b2" font-size="12" text-anchor="middle">'+(m2+1)+'月</text>';
+        if(s2.total>0) svg+='<text x="'+(x+bw/2)+'" y="'+(yBase-hS-hU-8)+'" fill="#e6e9ef" font-weight="700" font-size="12" text-anchor="middle">'+fmtMoneyText(s2.total).slice(1)+'</text>';
+        tipTxt=viewYear+'年'+(m2+1)+'月 · 合同 '+fmtMoneyText(s2.total)+' · 已收 '+fmtMoneyText(s2.settled)+' · 未收 '+fmtMoneyText(s2.un);
+      }
+      svg+='<rect x="'+(padL+gap*m2)+'" y="'+padT+'" width="'+gap+'" height="'+plotH+'" fill="transparent" data-tip="'+esc(tipTxt)+'"/>';
     }
     svg+='</svg>';
     document.getElementById('chart').innerHTML=svg;
@@ -742,7 +764,7 @@
         var sumT=0,sumU=0;
         evs.forEach(function(e){ sumT+=Math.max(Number(e.amount)||0, received(e)); if(needsCollect(e)) sumU+=remaining(e); });
         sumEl.hidden=false;
-        sumEl.textContent=evs.length+' 场 · 合同 '+fmtMoney(sumT)+(sumU>0?' · 待收 '+fmtMoney(sumU):' · 已全部收齐');
+        sumEl.textContent=evs.length+' 场 · 合同 '+fmtMoneyText(sumT)+(sumU>0?' · 待收 '+fmtMoneyText(sumU):' · 已全部收齐');
       } else { sumEl.hidden=true; sumEl.textContent=''; }
     }
     var body=document.getElementById('drawer-body');
@@ -933,7 +955,7 @@
     // 同日冲突软提示：这一天已有别的档期（编辑时排除自身）→ 先确认，确认后照常保存
     var conflicts=events.filter(function(x){return x.date===dateVal && x.id!==editingId;});
     if(conflicts.length){
-      var lines=conflicts.map(function(x){return '· '+x.client+' · '+x.project+' '+fmtMoney(x.amount);}).join('\n');
+      var lines=conflicts.map(function(x){return '· '+x.client+' · '+x.project+' '+fmtMoneyText(x.amount);}).join('\n');
       pendingSaveCommit=commit;
       showConfirm('同日已有档期','该日期（'+dateVal+'）已有 '+conflicts.length+' 条档期：\n'+lines+'\n\n确定仍然保存到这一天吗？','仍然保存');
       return;
@@ -1267,7 +1289,7 @@
     box.innerHTML=arr.map(function(it){
       var o=it.o; var pct=Math.max(4,Math.round(o.total/max*100));
       var ps=o.total?Math.round(o.settled/o.total*100):0;
-      return '<div class="tc-row" data-tip="'+esc(it.name+' · 合同 '+fmtMoney(o.total)+' · 已收 '+fmtMoney(o.settled)+' · 未收 '+fmtMoney(o.un))+'">'+
+      return '<div class="tc-row" data-tip="'+esc(it.name+' · 合同 '+fmtMoneyText(o.total)+' · 已收 '+fmtMoneyText(o.settled)+' · 未收 '+fmtMoneyText(o.un))+'">'+
         '<div class="tc-head"><span class="tc-name">'+esc(it.name)+'</span><span class="tc-amt">'+fmtMoney(o.total)+'</span></div>'+
         '<div class="tc-bar"><div class="tc-fill" style="width:'+pct+'%"><div class="tc-settle" style="width:'+ps+'%"></div></div></div>'+
         '<div class="tc-sub">'+o.cnt+' 笔 · 已结 '+fmtMoney(o.settled)+' / 未结 '+fmtMoney(o.un)+'</div>'+
@@ -1461,6 +1483,14 @@
         b.setAttribute('aria-selected','true');
         document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('active');});
         document.getElementById('panel-'+b.getAttribute('data-tab')).classList.add('active');
+      };
+    });
+    // 柱状图口径切换：合同额 / 实收（记住上次选择）
+    document.querySelectorAll('#chart-mode button').forEach(function(b){
+      b.onclick=function(){
+        var m=b.getAttribute('data-cm'); if(m===chartMode) return;
+        chartMode=m; try{ localStorage.setItem('wb_dangqi_chart_mode',m); }catch(e){}
+        renderChart();
       };
     });
     // calendar nav（« » 年度翻页已移除：年月标题可点开滚轮选择器，一次跳任意年月）

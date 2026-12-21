@@ -211,9 +211,15 @@
     <div class="chart-card">
       <div class="chart-head">
         <div style="font-size:var(--fs-base);font-weight:var(--fw-bold);" id="chart-title">当年按月收入</div>
-        <div class="legend">
-          <span><i style="background:var(--green)"></i>已收</span>
-          <span><i style="background:var(--amber)"></i>未收</span>
+        <div class="chart-tools">
+          <div class="legend" id="chart-legend">
+            <span><i style="background:var(--green)"></i>已收</span>
+            <span id="legend-un"><i style="background:var(--amber)"></i>未收</span>
+          </div>
+          <div class="seg" id="chart-mode" role="group" aria-label="柱状图口径">
+            <button type="button" data-cm="contract" class="on" aria-pressed="true">合同额</button>
+            <button type="button" data-cm="real" aria-pressed="false">实收</button>
+          </div>
         </div>
       </div>
       <div id="chart"></div>
