@@ -31,6 +31,8 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     const errs = []; page.on('pageerror', (e) => errs.push(e.message));
     await page.goto(S.base + '/', { waitUntil: 'domcontentloaded' }); await sleep(250);
     const iso = new Date().toISOString();
+    const fmtLocal = (s) => { const d = new Date(s); const p2 = (n) => (n < 10 ? '0' : '') + n; return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+    const addedExpect = fmtLocal(iso);
     // e1 本月-3天 收齐 12000；e2 本月+2天 待收（约定回款日 5 天前 → 逾期 5 天）8000；e3 同日+2天 待收 3000；e4 上月-3天 收齐 5000（用于环比）
     const prevMonthDay = (() => { const d = new Date(Y, M - 1 - 1, 5); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); })();
     const od = (n) => rel(n); // 逾期回款日
@@ -107,6 +109,9 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     check(rowP2.over === '逾期 5 天', '待收且过约定回款日 → 「逾期 5 天」', rowP2.over);
     check(!rowP1.over && !rowP4.over, '已收齐档期不显示逾期', '');
     check(/rgb\(/.test(rowP2.overColor || ''), '逾期文字为红色系', rowP2.overColor);
+    // 展开卡片：明细网格含「添加时间」
+    const addedCell = await page.evaluate(() => { const c = document.querySelector('#ledger-cards .lg-card'); c.classList.add('open'); const cells = Array.from(c.querySelectorAll('.lg-cell')).map((x) => ({ l: x.querySelector('.lbl').textContent.trim(), v: x.querySelector('.val').textContent.trim() })); return cells.find((x) => x.l === '添加时间') || null; });
+    check(!!addedCell && addedCell.v === addedExpect, '台账卡片展开明细含「添加时间」（' + addedExpect + '）', addedCell && addedCell.v);
 
     // ============ 5 · 抽屉头部汇总 ============
     console.log('\n【5 · 当日抽屉头部汇总】');
@@ -114,6 +119,8 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     await page.evaluate(() => { const c = Array.from(document.querySelectorAll('.cell:not(.other)')).find((x) => /2 条档期/.test(x.getAttribute('aria-label') || '')); if (c) c.click(); }); await sleep(450);
     const dh = await page.evaluate(() => { const s = document.getElementById('drawer-sum'); return { hidden: s.hidden, txt: s.textContent, open: document.getElementById('drawer').classList.contains('open') }; });
     check(dh.open && !dh.hidden && dh.txt === '2 场 · 合同 ¥11,000 · 待收 ¥11,000', '抽屉头部汇总「2 场 · 合同 ¥11,000 · 待收 ¥11,000」', dh.txt);
+    const addMeta = await page.evaluate(() => Array.from(document.querySelectorAll('#drawer-body .day-ev')).map((ev) => ({ t: ev.querySelector('.de-added') ? ev.querySelector('.de-added').textContent.trim() : '', title: ev.querySelector('.de-title').textContent })));
+    check(addMeta.length === 2 && addMeta.every((x) => x.t === '添加于 ' + addedExpect), '点开当天档期：每条档期显示「添加于 ' + addedExpect + '」', addMeta.map((x) => x.title + '→' + x.t).join(' | '));
     await page.evaluate(() => document.getElementById('drawer-close').click()); await sleep(350);
     await page.evaluate(() => { const c = Array.from(document.querySelectorAll('.cell:not(.other)')).find((x) => /月(\d+)日/.test(x.getAttribute('aria-label') || '') && !/条档期/.test(x.getAttribute('aria-label') || '')); if (c) c.click(); }); await sleep(400);
     const dh0 = await page.evaluate(() => { const s = document.getElementById('drawer-sum'); return { hidden: s.hidden, txt: s.textContent, open: document.getElementById('drawer').classList.contains('open') }; });

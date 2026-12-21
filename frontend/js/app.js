@@ -705,6 +705,7 @@
               '<div class="lg-cell"><div class="lbl">结账状态</div><div class="val'+(settled?'':' c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收'))+'</div></div>'+
               ((normDate(e.dueDate)&&normDate(e.dueDate)!==dd)?'<div class="lg-cell"><div class="lbl">约定回款日</div><div class="val">'+normDate(e.dueDate)+overdueTag+'</div></div>':'')+
               (e.settleDate?'<div class="lg-cell"><div class="lbl">收齐日期</div><div class="val">'+e.settleDate+'</div></div>':'')+
+              (fmtDateTime(e.createdAt)?'<div class="lg-cell"><div class="lbl">添加时间</div><div class="val">'+fmtDateTime(e.createdAt)+'</div></div>':'')+
               payCell+noteCell+
             '</div>'+
             '<div class="lg-acts">'+
@@ -783,6 +784,7 @@
           payLine+
           (e.settleDate?'<div class="de-meta">收齐日：'+e.settleDate+'</div>':'')+
           (e.note?'<div class="de-meta">备注：'+esc(e.note)+'</div>':'')+
+          (fmtDateTime(e.createdAt)?'<div class="de-meta"><span class="de-added">添加于 '+fmtDateTime(e.createdAt)+'</span></div>':'')+
           '<div class="de-acts">'+
             (needsCollect(e)?'<button data-collect="'+e.id+'">收款</button>':'')+
             '<button data-edit="'+e.id+'">编辑</button><button class="del" data-del="'+e.id+'">删除</button></div>'+
@@ -814,6 +816,12 @@
   }
   // 日期按钮显示：主行「12月28日 周一」，副行「农历十一月初九」
   var WEEK_CN=['周日','周一','周二','周三','周四','周五','周六'];
+  // 记录添加时间：ISO → 本地「YYYY-MM-DD HH:mm」（无效/缺失返回空串，调用处按空隐藏）
+  function fmtDateTime(v){
+    if(!v) return '';
+    var d=new Date(v); if(isNaN(d.getTime())) return '';
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());
+  }
   function fmtDateInfo(v){
     var d=normDate(v); if(!d) return null;
     var p=d.split('-'); var dt=new Date(+p[0],+p[1]-1,+p[2]);

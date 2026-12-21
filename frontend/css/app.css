@@ -956,3 +956,6 @@
   .update-bar .ub-btn{height:40px;}
   .update-bar .ub-close{width:40px;height:40px;}
   .trash-item .ti-acts button{min-height:40px;display:inline-flex;align-items:center;}
+
+  /* 4 · 档期「添加时间」：抽屉内低调显示，台账展开明细为普通单元格 */
+  .day-ev .de-added{color:var(--txt3);}
