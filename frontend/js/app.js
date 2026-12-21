@@ -22,6 +22,7 @@
   var clientOptions=['温德姆','晨溪宴','吾悦星悦','直单客户'];
   var projectOptions=['婚礼跟拍','订婚','寿宴/生日宴'];
   var viewYear, viewMonth; // month 0-indexed
+  var calAnim='';          // 切月方向动效：'' | 'prev' | 'next'
   var editingId=null, formDate=null, formPayments=[];
   var WK=['一','二','三','四','五','六','日'];
 
@@ -356,6 +357,8 @@
   // ---------- 日历 ----------
   function renderCalHead(){
     document.getElementById('ym-label').textContent=viewYear+'年'+pad(viewMonth+1)+'月';
+    var pt=document.getElementById('print-title-cal');
+    if(pt) pt.textContent=viewYear+'年'+pad(viewMonth+1)+'月 日程表 · 档期记录工作台';
   }
   // 农历格文字：初一显示月份名（如「冬月」「闰四月」），其余显示日名（初二…三十）
   function lunarCell(y,m,d){
@@ -382,20 +385,21 @@
     var map=byDate();
     var t=todayStr();
     var html='';
+    var ctip0=document.getElementById('cal-tip'); if(ctip0) ctip0.hidden=true;
     cells.forEach(function(c){
       var m=c.m, y=viewYear;
       if(m<0){m=11;y--;} if(m>11){m=0;y++;}
       var dateStr=ymd(y,m,c.d);
       var isToday=dateStr===t;
       var cls='cell'+(c.other?' other':'')+(isToday?' today':'');
+      var evs=(!c.other&&map[dateStr])?map[dateStr]:null;
       // 同格双显：上排公历大字（保持原字号居中）+ 下排农历小字（初一显示月份名）
       var lu=lunarCell(y,m+1,c.d);
       var inner='<span class="cell-date" title="公历 '+dateStr+(lu.full?(' · 农历 '+lu.full):'')+'">'+
         '<span class="dnum">'+c.d+'</span>'+
         (lu.label?('<span class="lunar-txt'+(lu.first?' lunar-first':'')+'">'+esc(lu.label)+'</span>'):'')+
         '</span>';
-      var evs=map[dateStr];
-      if(!c.other && evs){
+      if(evs){
         // 只有「真正收齐」才标绿；合同金额为 0 且无收款、或尚有未结款的，一律按「有档期」暖橙色显示
         var allSettled=evs.every(function(e){return isFullySettled(e);});
         cls+=(allSettled?' all-settled':' has-events');
@@ -410,9 +414,21 @@
         inner+='<span class="cust-tag" title="'+esc(evs.map(function(e){return (e.client||'')+' · '+(e.project||'');}).join('；'))+'">'+esc(custLabel)+'</span>';
         if(density>0) inner+='<div class="heat-bar"><span class="'+heatCls+'" style="width:'+Math.round(density*100)+'%"></span></div>';
       }
-      html+='<div class="'+cls+'" tabindex="0" data-date="'+dateStr+'" data-other="'+c.other+'">'+inner+'</div>';
+      var ariaText=(m+1)+'月'+c.d+'日'+(isToday?' 今天':'')+(lu.full?' 农历'+lu.full:'')+(evs?('，'+evs.length+' 条档期'):'')+(c.other?'（非本月）':'');
+      html+='<div class="'+cls+'" tabindex="0" role="button" aria-label="'+esc(ariaText)+'" data-date="'+dateStr+'" data-other="'+c.other+'">'+inner+'</div>';
     });
     grid.innerHTML=html;
+    // 空状态：还没有任何档期时显示引导卡（仍保留月历可点选日期）
+    var ce=document.getElementById('cal-empty');
+    if(ce) ce.hidden=events.length>0;
+    // 切月方向动效
+    if(calAnim){
+      var dir=calAnim; calAnim='';
+      grid.classList.remove('cal-in-next','cal-in-prev');
+      void grid.offsetWidth;
+      grid.classList.add(dir==='next'?'cal-in-next':'cal-in-prev');
+      grid.addEventListener('animationend',function h(){ grid.classList.remove('cal-in-next','cal-in-prev'); grid.removeEventListener('animationend',h); });
+    }
     grid.querySelectorAll('.cell').forEach(function(cell){
       if(cell.getAttribute('data-other')==='true'){
         // 非本月空格子：点击跳转到对应月份（视觉提示为可交互）
@@ -464,16 +480,24 @@
     var ys=yearStats(viewYear);
     var gs=globalStats();
     var rate=gs.total?Math.round(gs.settled/gs.total*100):0;
+    var pm=viewMonth===0?monthStats(viewYear-1,11):monthStats(viewYear,viewMonth-1);
+    var py=yearStats(viewYear-1);
     var g=document.getElementById('stats-grid');
+    // 分层：2 张主卡（当月实收 / 当年实收，带环比/同比）+ 4 张次卡（保持 #stats-grid 直接子元素均为 .stat）
     g.innerHTML=
-      statCard('当月档期',ms.cnt+' 条','当月 '+viewYear+'年'+pad(viewMonth+1)+'月')+
-      statCard('当月实收',fmtMoney(ms.real),'合同 <span>'+fmtMoney(ms.total)+'</span> · 未结 <span class="c-amber">'+fmtMoney(ms.un)+'</span>')+
-      statCard(viewYear+'年实收',fmtMoney(ys.real),'合同 <span>'+fmtMoney(ys.total)+'</span> · 未结 <span class="c-amber">'+fmtMoney(ys.un)+'</span>')+
+      statCard('当月实收',fmtMoney(ms.real),'合同 <span>'+fmtMoney(ms.total)+'</span> · 未结 <span class="c-amber">'+fmtMoney(ms.un)+'</span>', '', 'stat-main', deltaHtml(ms.real,pm.real,'上月'))+
+      statCard(viewYear+'年实收',fmtMoney(ys.real),'合同 <span>'+fmtMoney(ys.total)+'</span> · 未结 <span class="c-amber">'+fmtMoney(ys.un)+'</span>', '', 'stat-main', deltaHtml(ys.real,py.real,'去年'))+
+      statCard('当月档期',ms.cnt+' 条','当月 '+viewYear+'年'+pad(viewMonth+1)+'月 · 已结 '+ms.cntSettled+' / 待收 '+ms.cntUn)+
       statCard('累计实收',fmtMoney(gs.real),'合同 <span>'+fmtMoney(gs.total)+'</span> · 未结 <span class="c-amber">'+fmtMoney(gs.un)+'</span>')+
       statCard('累计结账率',rate+'%','实收 / 应收',rate>=70?'c-green':'c-amber')+
       statCard('当年档期数',yearCnt(viewYear)+' 条',viewYear+'年');
     var yl=document.getElementById('stat-year-label');
     if(yl) yl.textContent=viewYear+'年';
+    // 空状态：没有任何档期时只显示引导卡，隐藏 0 值卡片与空图表
+    var hasData=events.length>0;
+    var se=document.getElementById('stat-empty'); if(se) se.hidden=hasData;
+    g.style.display=hasData?'':'none';
+    document.querySelectorAll('#panel-stat .chart-card').forEach(function(c){ c.style.display=hasData?'':'none'; });
     renderChart();
     renderMonthCounts();
   }
@@ -488,7 +512,8 @@
     var W=680,H=260,padL=44,padB=26,padT=34,padR=10;
     var plotW=W-padL-padR, plotH=H-padT-padB;
     var bw=plotW/12*0.6, gap=plotW/12;
-    var svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;">';
+    var cntAll=0; data.forEach(function(s){cntAll+=s.cnt;});
+    var svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;" role="img" aria-label="'+esc(viewYear+'年每月单数柱状图，全年共 '+cntAll+' 单')+'">';
     // y grid
     var steps=4;
     for(var i=0;i<=steps;i++){
@@ -506,13 +531,27 @@
       if(hU>0) svg+='<rect x="'+x+'" y="'+(yBase-hU)+'" width="'+bw+'" height="'+hU+'" rx="2" fill="#fbbf24"/>';
       svg+='<text x="'+(x+bw/2)+'" y="'+(yBase+16)+'" fill="#9aa3b2" font-size="12" text-anchor="middle">'+(m2+1)+'月</text>';
       if(s2.cnt>0) svg+='<text x="'+(x+bw/2)+'" y="'+(yBase-hS-hU-8)+'" fill="#e6e9ef" font-weight="700" font-size="13" text-anchor="middle">'+s2.cnt+'</text>';
+      svg+='<rect x="'+(padL+gap*m2)+'" y="'+padT+'" width="'+gap+'" height="'+plotH+'" fill="transparent" data-tip="'+esc(viewYear+'年'+(m2+1)+'月 · '+s2.cnt+' 单（已收齐 '+s2.cntSettled+' · 待收 '+s2.cntUn+'）')+'"/>';
     }
     svg+='</svg>';
     document.getElementById('month-counts').innerHTML=svg;
   }
   function yearCnt(y){var n=0;events.forEach(function(e){if(parseDate(e.date).getFullYear()===y)n++;});return n;}
-  function statCard(label,val,sub,valCls){
-    return '<div class="stat"><div class="s-label">'+label+'</div><div class="s-val '+(valCls||'')+'">'+val+'</div><div class="s-sub">'+sub+'</div></div>';
+  function statCard(label,val,sub,valCls,cls,delta){
+    return '<div class="stat'+(cls?' '+cls:'')+'"><div class="s-label">'+label+'</div><div class="s-val '+(valCls||'')+'">'+val+'</div>'+
+      (delta?('<div class="s-delta">'+delta+'</div>'):'')+
+      '<div class="s-sub">'+sub+'</div></div>';
+  }
+  // 环比/同比：prev<=0 时不做百分比（避免除以 0），只提示新增或持平
+  function deltaHtml(cur,prev,label){
+    if(prev<=0){
+      if(cur>0) return '<span class="delta up">新增</span><span class="delta-lbl">'+label+'为 0，首次有进账</span>';
+      return '<span class="delta flat">持平</span><span class="delta-lbl">'+label+'为 0</span>';
+    }
+    var d=(cur-prev)/prev*100;
+    if(Math.abs(d)<0.05) return '<span class="delta flat">持平</span><span class="delta-lbl">与'+label+'相同</span>';
+    var up=d>0;
+    return '<span class="delta '+(up?'up':'down')+'">'+(up?'▲':'▼')+' '+Math.abs(d).toFixed(1)+'%</span><span class="delta-lbl">较'+label+'</span>';
   }
   function renderChart(){
     var data=[]; var max=0;
@@ -525,7 +564,8 @@
     var W=680,H=260,padL=44,padB=26,padT=34,padR=10;
     var plotW=W-padL-padR, plotH=H-padT-padB;
     var bw=plotW/12*0.6, gap=plotW/12;
-    var svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;">';
+    var aSum=0,rSum=0; data.forEach(function(s){aSum+=s.total;rSum+=s.settled;});
+    var svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;" role="img" aria-label="'+esc(viewYear+'年按月合同额柱状图，全年合同 '+fmtMoney(aSum)+'，已收 '+fmtMoney(rSum))+'">';
     // y grid
     var steps=4;
     for(var i=0;i<=steps;i++){
@@ -544,6 +584,7 @@
       if(hU>0) svg+='<rect x="'+x+'" y="'+(yBase-hU)+'" width="'+bw+'" height="'+hU+'" rx="2" fill="#fbbf24"/>';
       svg+='<text x="'+(x+bw/2)+'" y="'+(yBase+16)+'" fill="#9aa3b2" font-size="12" text-anchor="middle">'+(m2+1)+'月</text>';
       if(s2.total>0) svg+='<text x="'+(x+bw/2)+'" y="'+(yBase-hS-hU-8)+'" fill="#e6e9ef" font-weight="700" font-size="12" text-anchor="middle">'+fmtMoney(s2.total).replace('¥','')+'</text>';
+      svg+='<rect x="'+(padL+gap*m2)+'" y="'+padT+'" width="'+gap+'" height="'+plotH+'" fill="transparent" data-tip="'+esc(viewYear+'年'+(m2+1)+'月 · 合同 '+fmtMoney(s2.total)+' · 已收 '+fmtMoney(s2.settled)+' · 未收 '+fmtMoney(s2.un))+'"/>';
     }
     svg+='</svg>';
     document.getElementById('chart').innerHTML=svg;
@@ -564,22 +605,45 @@
     yearSel.innerHTML='<option value="">全部年份</option>'+ykeys.map(function(y){return '<option value="'+y+'">'+y+'年</option>';}).join('');
     yearSel.value=ycur;
   }
+  function clearLedgerFilters(){
+    document.getElementById('f-keyword').value='';
+    document.getElementById('f-category').value='';
+    document.getElementById('f-year').value='';
+    document.getElementById('f-status').value='';
+    document.querySelectorAll('#f-chips button').forEach(function(x){ var on=(x.getAttribute('data-fst')||'')===''; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on?'true':'false'); });
+    renderLedger();
+  }
+  // 逾期天数：仅对「待收」的档期计算，按约定回款日（没填则按档期日期），未到期返回 0
+  function overdueDays(e){
+    if(!needsCollect(e)) return 0;
+    var due=normDate(e.dueDate)||normDate(e.date); if(!due) return 0;
+    var t=todayStr(); if(due>=t) return 0;
+    return Math.round((parseDate(t)-parseDate(due))/86400000);
+  }
   function renderLedger(){
     var kw=document.getElementById('f-keyword').value.trim().toLowerCase();
     var cat=document.getElementById('f-category').value;
     var st=document.getElementById('f-status').value;
     var yr=document.getElementById('f-year').value;
     var list=events.filter(function(e){
-      if(kw && (e.client+e.project).toLowerCase().indexOf(kw)<0) return false;
+      if(kw && (e.client+' '+e.project+' '+(e.note||'')).toLowerCase().indexOf(kw)<0) return false;
       if(cat && e.category!==cat) return false;
-      if(st==='settled' && !e.isSettled) return false;
-      if(st==='unsettled' && e.isSettled) return false;
+      if(st==='settled' && !isFullySettled(e)) return false;
+      if(st==='unsettled' && !needsCollect(e)) return false;
+      if(st==='nocollect' && !noCollect(e)) return false;
       if(yr && ''+parseDate(e.date).getFullYear()!==yr) return false;
       return true;
     });
     list.sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0);});
     var box=document.getElementById('ledger-cards');
-    if(!list.length){box.innerHTML='<div class="lg-empty">没有匹配的档期</div>';}
+    if(!list.length){
+      if(!events.length){
+        box.innerHTML='<div class="lg-empty"><div class="le-title">还没有档期记录</div><div class="le-sub">新建第一条档期后，台账会自动汇总到这里</div><button class="btn primary" type="button" data-empty-new>＋ 新建第一条档期</button></div>';
+      }else{
+        box.innerHTML='<div class="lg-empty"><div class="le-title">没有符合筛选条件的档期</div><div class="le-sub">试试换个关键词，或清除筛选条件</div><button class="btn ghost" type="button" data-clear-filters>清除全部筛选</button></div>';
+        var cf=box.querySelector('[data-clear-filters]'); if(cf) cf.onclick=clearLedgerFilters;
+      }
+    }
     else{
       box.innerHTML=list.map(function(e){
         var settled=isFullySettled(e);
@@ -592,6 +656,9 @@
         var dayLabel=dd?(''+(+p[2])):'—';
         var monthLabel=dd?((+p[1])+'月'):'';
         var yearLabel=dd?p[0]:'';
+        var wkLabel=dd?WEEK_CN[new Date(+p[0],+p[1]-1,+p[2]).getDay()]:'';
+        var od=overdueDays(e);
+        var overdueTag=od>0?' <span class="lg-overdue">逾期 '+od+' 天</span>':'';
         var rec=fmtMoney(received(e));
         var rem=fmtMoney(remaining(e));
         var payLines=paymentsOf(e).map(function(pay){return fmtMoney(pay.amount)+'（'+(pay.date||'-')+'）';}).join('、');
@@ -599,12 +666,12 @@
         var noteCell=e.note?'<div class="lg-cell full"><div class="lbl">备注</div><div class="val multi">'+esc(e.note)+'</div></div>':'';
         return '<div class="lg-card">'+
           '<div class="lg-head">'+
-            '<div class="lg-date"><div class="d">'+dayLabel+'</div><div class="m">'+monthLabel+'</div><div class="y">'+yearLabel+'</div></div>'+
+            '<div class="lg-date"><div class="d">'+dayLabel+'</div><div class="m">'+monthLabel+'</div><div class="w">'+wkLabel+'</div><div class="y">'+yearLabel+'</div></div>'+
             '<div class="lg-main"><div class="lg-title"><span class="tt">'+esc(e.project)+'</span>'+badge+'</div>'+
-            '<div class="lg-sub">'+esc(e.client)+' · '+esc(e.category)+'</div></div>'+
+            '<div class="lg-sub">'+esc(e.client)+' <span class="cat-chip">'+esc(e.category)+'</span></div></div>'+
             '<div class="lg-amt-wrap">'+
               '<div class="lg-amt'+(settled?'':' c-amber')+'">'+fmtMoney(e.amount)+'</div>'+
-              '<div class="lg-amt-sub '+(settled?'c-green':'c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收 '+rem))+'</div>'+
+              '<div class="lg-amt-sub '+(settled?'c-green':'c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收 '+rem+overdueTag))+'</div>'+
             '</div>'+
             '<svg class="lg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'+
           '</div>'+
@@ -614,7 +681,7 @@
               '<div class="lg-cell"><div class="lbl">已收</div><div class="val c-green">'+rec+'</div></div>'+
               '<div class="lg-cell"><div class="lbl">待收</div><div class="val c-amber">'+(noNeed?'—':rem)+'</div></div>'+
               '<div class="lg-cell"><div class="lbl">结账状态</div><div class="val'+(settled?'':' c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收'))+'</div></div>'+
-              ((normDate(e.dueDate)&&normDate(e.dueDate)!==dd)?'<div class="lg-cell"><div class="lbl">约定回款日</div><div class="val">'+normDate(e.dueDate)+'</div></div>':'')+
+              ((normDate(e.dueDate)&&normDate(e.dueDate)!==dd)?'<div class="lg-cell"><div class="lbl">约定回款日</div><div class="val">'+normDate(e.dueDate)+overdueTag+'</div></div>':'')+
               (e.settleDate?'<div class="lg-cell"><div class="lbl">收齐日期</div><div class="val">'+e.settleDate+'</div></div>':'')+
               payCell+noteCell+
             '</div>'+
@@ -635,13 +702,29 @@
         };
         h.setAttribute('role','button');
         h.setAttribute('aria-expanded','false');
+        // 手机端：左滑展开卡片操作按钮，右滑收起
+        (function(h){
+          var sx=0,sy=0;
+          h.addEventListener('touchstart',function(ev){ if(!ev.touches||ev.touches.length!==1)return; sx=ev.touches[0].clientX; sy=ev.touches[0].clientY; },{passive:true});
+          h.addEventListener('touchend',function(ev){
+            if(!ev.changedTouches||ev.changedTouches.length!==1)return;
+            var dx=ev.changedTouches[0].clientX-sx, dy=ev.changedTouches[0].clientY-sy;
+            if(Math.abs(dx)<56||Math.abs(dy)>40) return;
+            var c=h.parentNode; var open=c.classList.contains('open');
+            if(dx<0&&!open){ c.classList.add('open'); h.setAttribute('aria-expanded','true'); }
+            else if(dx>0&&open){ c.classList.remove('open'); h.setAttribute('aria-expanded','false'); }
+          },{passive:true});
+        })(h);
       });
       // 操作按钮（阻止冒泡避免触发折叠）
       box.querySelectorAll('[data-collect]').forEach(function(b){b.onclick=function(ev){ev.stopPropagation();openCollect(b.getAttribute('data-collect'));};});
       box.querySelectorAll('[data-edit]').forEach(function(b){b.onclick=function(ev){ev.stopPropagation();openForm(b.getAttribute('data-edit'));};});
       box.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(ev){ev.stopPropagation();askDelete(b.getAttribute('data-del'));};});
     }
-    document.getElementById('ledger-count').textContent='共 '+list.length+' 条档期';
+    // 合计行：当前结果条数 + 合同合计 + 待收合计
+    var sumTotal=0, sumRec=0, sumUn=0;
+    list.forEach(function(e){ var amt=Math.max(Number(e.amount)||0, received(e)); sumTotal+=amt; sumRec+=received(e); sumUn+=Math.max(0,amt-received(e)); });
+    document.getElementById('ledger-count').innerHTML='共 <b>'+list.length+'</b> 条 · 合同 <b>'+fmtMoney(sumTotal)+'</b> · 已收 <b class="c-green">'+fmtMoney(sumRec)+'</b> · 待收 <b class="c-amber">'+fmtMoney(sumUn)+'</b>';
   }
 
   // ---------- 抽屉 ----------
@@ -652,6 +735,16 @@
     document.getElementById('drawer-date').textContent=date+'（'+lunarText+'）';
     var map=byDate();
     var evs=(map[date]||[]).slice().sort(function(a,b){return (isFullySettled(b)?1:0)-(isFullySettled(a)?1:0);});
+    // 抽屉头部汇总：几场 · 合同合计 · 待收合计
+    var sumEl=document.getElementById('drawer-sum');
+    if(sumEl){
+      if(evs.length){
+        var sumT=0,sumU=0;
+        evs.forEach(function(e){ sumT+=Math.max(Number(e.amount)||0, received(e)); if(needsCollect(e)) sumU+=remaining(e); });
+        sumEl.hidden=false;
+        sumEl.textContent=evs.length+' 场 · 合同 '+fmtMoney(sumT)+(sumU>0?' · 待收 '+fmtMoney(sumU):' · 已全部收齐');
+      } else { sumEl.hidden=true; sumEl.textContent=''; }
+    }
     var body=document.getElementById('drawer-body');
     var html='';
     if(evs.length){
@@ -697,6 +790,26 @@
     document.getElementById('client-list').innerHTML=clientOptions.map(function(c){return '<option value="'+esc(c)+'">';}).join('');
     document.getElementById('project-list').innerHTML=projectOptions.map(function(c){return '<option value="'+esc(c)+'">';}).join('');
   }
+  // 日期按钮显示：主行「12月28日 周一」，副行「农历十一月初九」
+  var WEEK_CN=['周日','周一','周二','周三','周四','周五','周六'];
+  function fmtDateInfo(v){
+    var d=normDate(v); if(!d) return null;
+    var p=d.split('-'); var dt=new Date(+p[0],+p[1]-1,+p[2]);
+    var lu=solarToLunar(+p[0],+p[1],+p[2]);
+    return { date:d, main:(+p[1])+'月'+(+p[2])+'日 '+WEEK_CN[dt.getDay()], lunar: lu?('农历'+lu.text):'' };
+  }
+  function syncFormDates(){
+    var dv=normDate(document.getElementById('f-date').value);
+    var info=fmtDateInfo(dv);
+    var t=document.getElementById('f-date-text'), s=document.getElementById('f-date-lunar');
+    if(t) t.textContent=info?info.main:'选择日期';
+    if(s) s.textContent=info?info.lunar:'';
+    var due=normDate(document.getElementById('f-due').value);
+    var dinfo=fmtDateInfo(due);
+    var dt=document.getElementById('f-due-text'), ds=document.getElementById('f-due-lunar');
+    if(dt) dt.textContent=dinfo?dinfo.main:'同档期日期';
+    if(ds) ds.textContent=dinfo?((dv&&due===dv)?'同档期日期':dinfo.lunar):'';
+  }
   function openForm(id,date){
     editingId=id||null;
     formDate=date||null;
@@ -737,9 +850,12 @@
       var nv=normDate(dateEl.value);
       if(nv && (!dueEl.value || dueEl.value===formPrevDate)) dueEl.value=nv;
       formPrevDate=nv||dateEl.value;
+      syncFormDates();
     };
+    dueEl.oninput=dueEl.onchange=function(){ syncFormDates(); };
     formPrevDate=dateEl.value;
     renderPayments();
+    syncFormDates();
     openOverlay('form-mask','#f-client');
     document.getElementById('form-mask').style.display='flex';
     document.getElementById('f-client').focus();
@@ -767,6 +883,15 @@
     var amt=Number(document.getElementById('f-amount').value)||0;
     var rem=Math.max(0,amt-rec);
     document.getElementById('pay-total').innerHTML='已收 <b class="c-green">'+fmtMoney(rec)+'</b> · 剩余 <b class="c-amber">'+fmtMoney(rem)+'</b>'+(amt>0&&rem<=0?' · <span class="c-green">已收齐</span>':'');
+    // 表单实时小结：已收 / 待收 / 结账状态
+    var sum=document.getElementById('form-sum');
+    if(sum){
+      var badge, cls;
+      if(amt>0 && rec>=amt){ badge='已收齐'; cls='s'; }
+      else if(amt<=0 && rec<=0){ badge='无需收款'; cls='u'; }
+      else { badge='待收'; cls='u'; }
+      sum.innerHTML='<span>已收 <b class="c-green">'+fmtMoney(rec)+'</b></span><span>·</span><span>待收 <b class="'+(rem>0?'c-amber':'')+'">'+fmtMoney(rem)+'</b></span><span class="fs-badge '+cls+'">'+badge+'</span>';
+    }
   }
   function closeForm(){closeOverlay('form-mask');document.getElementById('form-mask').style.display='none';editingId=null;formPayments=[];pendingSaveCommit=null;}
   function clearErrors(){['date','client','project','amount'].forEach(function(k){document.getElementById('e-'+k).style.display='none';});}
@@ -1073,6 +1198,28 @@
     }else b.classList.add('hide');
   }
 
+  // 月历右栏底部：本月小结（实收 / 未结 / 单数 + 查看统计 / 打印日程）
+  function renderSideSummary(){
+    var box=document.getElementById('side-summary'); if(!box) return;
+    var ms=monthStats(viewYear,viewMonth);
+    // 接下来 3 条近期档期（今天及以后）
+    var today=todayStr();
+    var up=events.filter(function(e){return normDate(e.date)>=today;}).sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0);}).slice(0,3);
+    var nextHtml='<div class="ss-next"><div class="ss-next-t">接下来</div>'+
+      (up.length? up.map(function(e){ return '<div class="ss-next-row"><span class="d">'+esc(fmtDateShort(e.date))+'</span><span class="c" title="'+esc(e.client+' · '+e.project)+'">'+esc(e.client)+' · '+esc(e.project)+'</span></div>'; }).join('') : '<div class="ss-next-empty">近期暂无档期</div>')+
+      '</div>';
+    box.innerHTML='<div class="ss-title"><span>'+viewYear+'年'+(pad(viewMonth+1))+'月 小结</span></div>'+
+      '<div class="ss-grid">'+
+        '<div class="ss-cell"><div class="k">实收</div><div class="v">'+fmtMoney(ms.real)+'</div></div>'+
+        '<div class="ss-cell"><div class="k">未结</div><div class="v'+(ms.un>0?' c-amber':'')+'">'+fmtMoney(ms.un)+'</div></div>'+
+        '<div class="ss-cell"><div class="k">档期</div><div class="v">'+ms.cnt+' 单</div></div>'+
+      '</div>'+
+      nextHtml+
+      '<div class="ss-acts"><button class="btn ghost" type="button" id="ss-to-stat">查看统计</button><button class="btn ghost" type="button" id="ss-print">打印日程</button></div>';
+    var b1=document.getElementById('ss-to-stat'); if(b1) b1.onclick=function(){ switchTab('stat'); };
+    var b2=document.getElementById('ss-print'); if(b2) b2.onclick=function(){ window.print(); };
+  }
+
   function renderAll(){
     updateTrashBadge();
     renderToday();
@@ -1080,6 +1227,7 @@
     renderCal();
     renderStats();
     renderRemind();
+    renderSideSummary();
     renderTopClients();
     fillFilterOptions();
     renderLedger();
@@ -1119,7 +1267,7 @@
     box.innerHTML=arr.map(function(it){
       var o=it.o; var pct=Math.max(4,Math.round(o.total/max*100));
       var ps=o.total?Math.round(o.settled/o.total*100):0;
-      return '<div class="tc-row">'+
+      return '<div class="tc-row" data-tip="'+esc(it.name+' · 合同 '+fmtMoney(o.total)+' · 已收 '+fmtMoney(o.settled)+' · 未收 '+fmtMoney(o.un))+'">'+
         '<div class="tc-head"><span class="tc-name">'+esc(it.name)+'</span><span class="tc-amt">'+fmtMoney(o.total)+'</span></div>'+
         '<div class="tc-bar"><div class="tc-fill" style="width:'+pct+'%"><div class="tc-settle" style="width:'+ps+'%"></div></div></div>'+
         '<div class="tc-sub">'+o.cnt+' 笔 · 已结 '+fmtMoney(o.settled)+' / 未结 '+fmtMoney(o.un)+'</div>'+
@@ -1244,15 +1392,23 @@
   var ICON_SUN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
   var ICON_MOON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>';
   var ICON_EYE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
-  // 三态循环：护眼米黄 → 纯白 → 暗色 → 护眼米黄
+  var ICON_AUTO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>';
+  // 四态循环：护眼米黄 → 纯白 → 暗色 → 跟随系统 → 护眼米黄
   var THEMES=[
     {id:'warm',  label:'护眼米黄', icon:ICON_EYE,  next:'纯白模式'},
     {id:'light', label:'纯白',     icon:ICON_SUN,  next:'暗色模式'},
-    {id:'dark',  label:'暗色',     icon:ICON_MOON, next:'护眼米黄模式'}
+    {id:'dark',  label:'暗色',     icon:ICON_MOON, next:'跟随系统'},
+    {id:'auto',  label:'跟随系统', icon:ICON_AUTO, next:'护眼米黄模式'}
   ];
-  function currentTheme(){
-    var t=document.documentElement.getAttribute('data-theme');
+  function effectiveTheme(t){
+    if(t==='auto'){ try{ return (window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'warm'; }catch(e){ return 'warm'; } }
     return (t==='warm'||t==='light'||t==='dark')?t:'warm';
+  }
+  // 当前主题偏好（可能是 auto）；实际渲染主题见 data-theme 属性
+  function currentTheme(){
+    try{ var t=localStorage.getItem('wb_dangqi_theme'); if(t==='warm'||t==='light'||t==='dark'||t==='auto') return t; }catch(e){}
+    var a=document.documentElement.getAttribute('data-theme');
+    return (a==='warm'||a==='light'||a==='dark')?a:'warm';
   }
   function themeMeta(id){
     for(var i=0;i<THEMES.length;i++){ if(THEMES[i].id===id) return THEMES[i]; }
@@ -1265,13 +1421,13 @@
     btn.innerHTML=meta.icon;
     btn.title='切换为'+meta.next;
     btn.setAttribute('aria-label','切换主题（当前：'+meta.label+'）');
-    // 状态栏 / 地址栏主题色跟随主题：暗色 = 中性黑，其余 = 品牌棕金
+    // 状态栏 / 地址栏主题色跟随实际渲染主题：暗色 = 中性黑，其余 = 品牌棕金
     var tmeta=document.querySelector('meta[name="theme-color"]');
-    if(tmeta) tmeta.setAttribute('content', currentTheme()==='dark'?'#0f1013':'#a6631c');
+    if(tmeta) tmeta.setAttribute('content', effectiveTheme(currentTheme())==='dark'?'#0f1013':'#a6631c');
   }
   function applyTheme(t){
-    if(t!=='warm'&&t!=='light'&&t!=='dark') t='warm';
-    document.documentElement.setAttribute('data-theme',t);
+    if(t!=='warm'&&t!=='light'&&t!=='dark'&&t!=='auto') t='warm';
+    document.documentElement.setAttribute('data-theme',effectiveTheme(t));
     if(window.__dangqiTheme && window.__dangqiTheme.write) window.__dangqiTheme.write(t);
     else { try{ localStorage.setItem('wb_dangqi_theme',t); }catch(e){} }
     updateThemeBtn();
@@ -1282,6 +1438,12 @@
     applyTheme(THEMES[(idx+1)%THEMES.length].id);
     if(typeof store!=='undefined' && store && store.schedulePush) store.schedulePush();
   }
+  // 跟随系统：系统深浅色切换时，若当前偏好为 auto 立即跟随
+  try{
+    var _mqDark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');
+    var _onSchemeChange=function(){ if(currentTheme()==='auto'){ document.documentElement.setAttribute('data-theme',effectiveTheme('auto')); updateThemeBtn(); } };
+    if(_mqDark){ if(_mqDark.addEventListener) _mqDark.addEventListener('change',_onSchemeChange); else if(_mqDark.addListener) _mqDark.addListener(_onSchemeChange); }
+  }catch(e){}
   function openCloudModal(){
     if(window.__dangqi_cloud) window.__dangqi_cloud.updateCloudUI();
     openOverlay('cloud-mask');
@@ -1302,8 +1464,72 @@
       };
     });
     // calendar nav（« » 年度翻页已移除：年月标题可点开滚轮选择器，一次跳任意年月）
-    document.getElementById('prev-month').onclick=function(){viewMonth--;if(viewMonth<0){viewMonth=11;viewYear--;}renderAll();};
-    document.getElementById('next-month').onclick=function(){viewMonth++;if(viewMonth>11){viewMonth=0;viewYear++;}renderAll();};
+    document.getElementById('prev-month').onclick=function(){calAnim='prev';viewMonth--;if(viewMonth<0){viewMonth=11;viewYear--;}renderAll();};
+    document.getElementById('next-month').onclick=function(){calAnim='next';viewMonth++;if(viewMonth>11){viewMonth=0;viewYear++;}renderAll();};
+    // 手机端：在月历网格上左右滑动切月
+    (function(){
+      var g=document.getElementById('cal-grid'); var sx=0,sy=0,st=0;
+      g.addEventListener('touchstart',function(e){ if(!e.touches||e.touches.length!==1)return; sx=e.touches[0].clientX; sy=e.touches[0].clientY; st=Date.now(); },{passive:true});
+      g.addEventListener('touchend',function(e){
+        if(!e.changedTouches||e.changedTouches.length!==1)return;
+        if(Date.now()-st>600) return;
+        var dx=e.changedTouches[0].clientX-sx, dy=e.changedTouches[0].clientY-sy;
+        if(Math.abs(dx)<60||Math.abs(dy)>50) return;
+        if(dx<0){ calAnim='next'; viewMonth++; if(viewMonth>11){viewMonth=0;viewYear++;} }
+        else { calAnim='prev'; viewMonth--; if(viewMonth<0){viewMonth=11;viewYear--;} }
+        renderAll();
+      },{passive:true});
+    })();
+    // 月历悬停浮卡（桌面）：当天场数 · 合同合计 · 待收合计 + 明细
+    (function(){
+      var grid=document.getElementById('cal-grid'), tip=document.getElementById('cal-tip');
+      if(!grid||!tip) return;
+      function hideTip(){ tip.hidden=true; }
+      grid.addEventListener('mouseleave',hideTip);
+      grid.addEventListener('click',hideTip);
+      grid.addEventListener('mouseover',function(ev){
+        var cell=ev.target&&ev.target.closest?ev.target.closest('.cell.has-events,.cell.all-settled'):null;
+        if(!cell){ hideTip(); return; }
+        var ds=cell.getAttribute('data-date'); if(!ds||(tip.getAttribute('data-for')===ds&&!tip.hidden)) return;
+        var list=byDate()[ds]||[]; if(!list.length){ hideTip(); return; }
+        var tot=0,un=0,rows='';
+        list.forEach(function(e){
+          var amt=Math.max(Number(e.amount)||0, received(e)); tot+=amt;
+          if(needsCollect(e)) un+=remaining(e);
+          var st=isFullySettled(e);
+          rows+='<div class="ct-row"><span class="ct-c">'+esc(e.client)+'</span><span class="ct-p">'+esc(e.project)+'</span><span class="ct-a '+(st?'c-green':'c-amber')+'">'+fmtMoney(e.amount)+'</span></div>';
+        });
+        var info=fmtDateInfo(ds);
+        tip.innerHTML='<div class="ct-h"><b>'+esc(info?info.main:ds)+'</b><span>'+esc(info?info.lunar:'')+'</span></div>'+
+          '<div class="ct-sum">'+list.length+' 场 · 合同 '+fmtMoney(tot)+(un>0?' · 待收 '+fmtMoney(un):' · 已全部收齐')+'</div>'+rows;
+        tip.setAttribute('data-for',ds);
+        tip.hidden=false;
+        var r=cell.getBoundingClientRect(), tw=tip.offsetWidth, th=tip.offsetHeight;
+        var left=Math.min(Math.max(8,r.left+r.width/2-tw/2), window.innerWidth-tw-8);
+        var top=r.bottom+8; if(top+th>window.innerHeight-8) top=Math.max(8,r.top-th-8);
+        tip.style.left=Math.round(left)+'px'; tip.style.top=Math.round(top)+'px';
+      });
+    })();
+    // 图表悬停提示（柱状图 / 每月单数 / 客户 Top5）
+    (function(){
+      var tip=document.getElementById('chart-tip'); if(!tip) return;
+      function hide(){ tip.hidden=true; }
+      ['chart','month-counts','top-clients'].forEach(function(id){
+        var box=document.getElementById(id); if(!box) return;
+        box.addEventListener('mouseleave',hide);
+        box.addEventListener('mousemove',function(ev){
+          var t=ev.target&&ev.target.closest?ev.target.closest('[data-tip]'):null;
+          if(!t){ hide(); return; }
+          var txt=t.getAttribute('data-tip');
+          if(tip.textContent!==txt){ tip.textContent=txt; tip.hidden=false; }
+          var tw=tip.offsetWidth, th=tip.offsetHeight;
+          var left=Math.min(Math.max(8,ev.clientX+14), window.innerWidth-tw-8);
+          var top=ev.clientY-th-12; if(top<8) top=ev.clientY+16;
+          tip.style.left=Math.round(left)+'px'; tip.style.top=Math.round(top)+'px';
+        });
+      });
+      window.addEventListener('scroll',hide,{passive:true});
+    })();
     var ymEl=document.getElementById('ym-label');
     ymEl.onclick=function(){openWheelPicker('jump');};
     ymEl.onkeydown=function(ev){if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openWheelPicker('jump');}};
@@ -1333,6 +1559,14 @@
     document.getElementById('btn-add-payment').onclick=function(){formPayments.push({amount:'',date:todayStr()});renderPayments();};
     document.getElementById('f-amount').addEventListener('input',updatePayTotal);
     document.getElementById('form-mask').onclick=function(e){if(e.target.id==='form-mask')closeForm();};
+    // 带农历的自绘日期按钮 → 打开滚轮选择器
+    document.getElementById('f-date-btn').onclick=function(){ openWheelPicker('f-date',document.getElementById('f-date').value); };
+    document.getElementById('f-due-btn').onclick=function(){ openWheelPicker('f-due',document.getElementById('f-due').value||document.getElementById('f-date').value); };
+    // 空状态按钮统一委托（月历 / 统计 / 台账里的「新建第一条档期」）
+    document.addEventListener('click',function(e){
+      var t=e.target&&e.target.closest?e.target.closest('[data-empty-new]'):null;
+      if(t){ e.preventDefault(); openForm(null,todayStr()); }
+    });
     // confirm
     document.getElementById('confirm-close').onclick=closeConfirm;
     document.getElementById('confirm-cancel').onclick=closeConfirm;
@@ -1349,10 +1583,17 @@
     document.getElementById('clear-final').onclick=doFinalClear;
     document.getElementById('clear-input').addEventListener('input',onClearInput);
     document.getElementById('clear-mask').onclick=function(e){if(e.target.id==='clear-mask')closeClearFinal();};
-    // filters
-    ['f-keyword','f-category','f-status','f-year'].forEach(function(id){
+    // filters：搜索框 / 下拉监听 + 状态 chips
+    ['f-keyword','f-category','f-year'].forEach(function(id){
       document.getElementById(id).addEventListener('input',renderLedger);
       document.getElementById(id).addEventListener('change',renderLedger);
+    });
+    document.querySelectorAll('#f-chips button').forEach(function(b){
+      b.onclick=function(){
+        document.getElementById('f-status').value=b.getAttribute('data-fst')||'';
+        document.querySelectorAll('#f-chips button').forEach(function(x){ var on=(x===b); x.classList.toggle('on',on); x.setAttribute('aria-pressed',on?'true':'false'); });
+        renderLedger();
+      };
     });
     // 滚轮日期选择器
     var WHEEL_ITEM_H=36;
@@ -1404,18 +1645,56 @@
         clearTimeout(t); t=setTimeout(function(){ if(onSettle)onSettle(); },120);
       },{passive:true});
     }
-    attachWheel('wheel-year',syncDayWheel);
-    attachWheel('wheel-month',syncDayWheel);
-    attachWheel('wheel-day',null);
+    attachWheel('wheel-year',function(){ syncDayWheel(); updateWheelPreview(); });
+    attachWheel('wheel-month',function(){ syncDayWheel(); updateWheelPreview(); });
+    attachWheel('wheel-day',updateWheelPreview);
 
-    // mode='jump'：日历头部点年月，只切月份；mode='create'：快速跳转按钮，跳转并建档期
-    var wheelMode='create';
-    function openWheelPicker(mode){
-      wheelMode=(mode==='jump')?'jump':'create';
+    // 滚轮模式：'jump' 日历头部点年月只切年月；'create' 快速跳转并建档期；'f-date'/'f-due' 回填表单日期（带公历+农历预览）
+    var wheelTarget='create';
+    var WHEEL_TITLES={jump:'跳转年月',create:'选择日期','f-date':'选择档期日期','f-due':'选择约定回款日'};
+    function wheelDateStr(){
+      var y=wheelSelected(document.getElementById('wheel-year'));
+      var m=wheelSelected(document.getElementById('wheel-month'));
+      var d=wheelSelected(document.getElementById('wheel-day'));
+      if(y==null||m==null||d==null) return '';
+      return y+'-'+pad(m)+'-'+pad(d);
+    }
+    function updateWheelPreview(){
+      var el=document.getElementById('wheel-preview'); if(!el) return;
+      var ds=wheelDateStr(); if(!ds){ el.innerHTML=''; return; }
+      var info=fmtDateInfo(ds);
+      el.innerHTML='<b>'+info.main+'</b> · '+(info.lunar||'');
+    }
+    // 快捷日期：今天 / 明天 / 本周六 / 下周六（周一为一周开始）
+    function weekdayPick(today, which){
+      var p=today.split('-'); var t=new Date(+p[0],+p[1]-1,+p[2]);
+      var dow=(t.getDay()+6)%7; // 周一=0
+      function addDays(n){ var x=new Date(t.getFullYear(),t.getMonth(),t.getDate()+n); return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate()); }
+      if(which==='today') return today;
+      if(which==='tomorrow') return addDays(1);
+      var monOff=-dow;
+      var sat=addDays(monOff+5);
+      if(which==='sat'){ if(sat<today) sat=addDays(monOff+12); return sat; }
+      if(which==='nextsat') return addDays(monOff+12);
+      return today;
+    }
+    function setWheelDate(ds){
+      var p=ds.split('-');
+      setWheelValue(document.getElementById('wheel-year'),+p[0]);
+      setWheelValue(document.getElementById('wheel-month'),+p[1]);
+      syncDayWheel();
+      setWheelValue(document.getElementById('wheel-day'),+p[2]);
+      updateWheelPreview();
+    }
+    function openWheelPicker(mode,initDate){
+      if(mode!=='jump'&&mode!=='create'&&mode!=='f-date'&&mode!=='f-due') mode='create';
+      wheelTarget=mode;
       var now=new Date();
-      var y=viewYear||now.getFullYear();
-      var m=(viewMonth!=null?viewMonth:now.getMonth())+1;
-      var d=now.getDate();
+      var y,m,d;
+      var init=normDate(initDate);
+      if(init){ var ip=init.split('-'); y=+ip[0]; m=+ip[1]; d=+ip[2]; }
+      else if(mode==='jump'){ y=viewYear||now.getFullYear(); m=(viewMonth!=null?viewMonth:now.getMonth())+1; d=Math.min(now.getDate(),daysInMonth(y,m-1)); }
+      else { y=now.getFullYear(); m=now.getMonth()+1; d=now.getDate(); }
       var baseY=now.getFullYear();
       buildWheel('wheel-year',Math.min(baseY,y)-10,Math.max(baseY,y)+10,false);
       buildWheel('wheel-month',1,12,true);
@@ -1423,6 +1702,8 @@
       setWheelValue(document.getElementById('wheel-year'),y);
       setWheelValue(document.getElementById('wheel-month'),m);
       setWheelValue(document.getElementById('wheel-day'),Math.min(d,daysInMonth(y,m-1)));
+      var wt=document.getElementById('wheel-title'); if(wt) wt.textContent=WHEEL_TITLES[wheelTarget]||'选择日期';
+      updateWheelPreview();
       document.getElementById('wheel-mask').classList.add('show');
       document.getElementById('wheel-drawer').classList.add('show');
     }
@@ -1431,23 +1712,33 @@
       document.getElementById('wheel-mask').classList.remove('show');
     }
     function confirmWheel(){
-      var y=wheelSelected(document.getElementById('wheel-year'));
-      var m=wheelSelected(document.getElementById('wheel-month'));
-      var d=wheelSelected(document.getElementById('wheel-day'));
-      if(y==null||m==null||d==null)return;
-      var dateStr=y+'-'+pad(m)+'-'+pad(d);
+      var dateStr=wheelDateStr();
+      if(!dateStr) return;
+      closeWheelPicker();
+      if(wheelTarget==='f-date'||wheelTarget==='f-due'){
+        var el=document.getElementById(wheelTarget);
+        el.value=dateStr;
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+        el.dispatchEvent(new Event('change',{bubbles:true}));
+        syncFormDates();
+        return;
+      }
+      var p=dateStr.split('-'); var y=+p[0], m=+p[1], d=+p[2];
       viewYear=y; viewMonth=m-1;
       renderAll();
-      closeWheelPicker();
-      if(wheelMode==='create'){
+      if(wheelTarget==='create'){
         openDrawer(dateStr);
         document.getElementById('jump-trigger-text').textContent=y+'/'+pad(m)+'/'+pad(d);
       }
     }
-    document.getElementById('jump-trigger').onclick=openWheelPicker;
+    document.getElementById('jump-trigger').onclick=function(){ openWheelPicker('create'); };
     document.getElementById('wheel-mask').onclick=closeWheelPicker;
     document.getElementById('wheel-cancel').onclick=closeWheelPicker;
     document.getElementById('wheel-ok').onclick=confirmWheel;
+    // 滚轮顶部的快捷日期 chips
+    document.querySelectorAll('#wheel-quick button').forEach(function(b){
+      b.onclick=function(){ setWheelDate(weekdayPick(todayStr(), b.getAttribute('data-wq'))); };
+    });
 
     // 统计页年份切换（与月历共用 viewYear：切年后日历/统计同步；月份保持不变）
     document.getElementById('stat-prev-year').onclick=function(){viewYear--;renderAll();};
@@ -1502,6 +1793,11 @@
       b.setAttribute('aria-selected',b.classList.contains('active')?'true':'false');
     });
     if(window.__dangqi_cloud) window.__dangqi_cloud.restoreSession();
+    // 离线提示条：断网时顶部细条常驻（改动仍写本机，联网后自动同步）；pointer-events:none 不挡任何点击
+    function updateOfflineBar(){ var b=document.getElementById('offline-bar'); if(b) b.hidden=navigator.onLine!==false; }
+    window.addEventListener('online',updateOfflineBar);
+    window.addEventListener('offline',updateOfflineBar);
+    updateOfflineBar();
   }
   init();
 })();

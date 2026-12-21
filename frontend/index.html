@@ -23,10 +23,15 @@
     function write(t){
       try{ localStorage.setItem(KEY,t); localStorage.setItem(VER,VER_NO); }catch(e){}
     }
+    // 偏好 → 实际渲染主题：auto 跟随系统（深色→dark，否则 warm）
+    function eff(t){
+      if(t==='auto'){ try{ return (window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'warm'; }catch(e){ return 'warm'; } }
+      return (t==='light'||t==='dark'||t==='warm')?t:'warm';
+    }
     function read(){
       var v='', ver='';
       try{ v=localStorage.getItem(KEY)||''; ver=localStorage.getItem(VER)||''; }catch(e){}
-      var valid=(v==='warm'||v==='light'||v==='dark');
+      var valid=(v==='warm'||v==='light'||v==='dark'||v==='auto');
       if(ver===VER_NO && valid) return v;          // 已是新版值，直接用
       var t;
       if(v==='light') t='light';                    // 旧 light = 纯白，语义未变
@@ -37,10 +42,22 @@
     }
     var cur='warm';
     try{ cur=read(); }catch(e){ cur='warm'; }
-    document.documentElement.setAttribute('data-theme',cur);
-    // 状态栏 / 地址栏主题色跟随当前主题（暗色用中性黑，不再是暖棕）
-    try{ var tm=document.querySelector('meta[name="theme-color"]'); if(tm) tm.setAttribute('content', cur==='dark'?'#0f1013':'#a6631c'); }catch(e){}
-    return { KEY:KEY, VER:VER, VER_NO:VER_NO, read:read, write:write };
+    document.documentElement.setAttribute('data-theme',eff(cur));
+    // 状态栏 / 地址栏主题色跟随实际渲染主题（暗色用中性黑，不再是暖棕）
+    try{ var tm=document.querySelector('meta[name="theme-color"]'); if(tm) tm.setAttribute('content', eff(cur)==='dark'?'#0f1013':'#a6631c'); }catch(e){}
+    // 跟随系统：系统深浅色切换时（且偏好为 auto）实时更新
+    try{
+      var mq=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');
+      var onChange=function(){
+        var raw=''; try{ raw=localStorage.getItem(KEY)||''; }catch(e){}
+        if(raw!=='auto') return;
+        var e2=eff('auto');
+        document.documentElement.setAttribute('data-theme',e2);
+        var tm2=document.querySelector('meta[name="theme-color"]'); if(tm2) tm2.setAttribute('content', e2==='dark'?'#0f1013':'#a6631c');
+      };
+      if(mq){ if(mq.addEventListener) mq.addEventListener('change',onChange); else if(mq.addListener) mq.addListener(onChange); }
+    }catch(e){}
+    return { KEY:KEY, VER:VER, VER_NO:VER_NO, read:read, write:write, eff:eff };
   })();
 
   // 禁缩放 · 事件层兜底
@@ -111,7 +128,7 @@
       <button class="btn" id="btn-import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 21h14"/></svg>导入恢复</button>
       <input type="file" id="file-input" accept="application/json,.json" class="hide">
       <button class="btn" id="btn-csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5"/><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M9 13h6M9 17h6"/></svg>导出 CSV</button>
-      <button class="btn danger" id="btn-clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>清空数据</button>
+      <button class="btn danger" id="btn-clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>清空全部档期</button>
     </div>
   </section>
 
@@ -126,35 +143,50 @@
 
   <!-- 月历面板 -->
   <section class="panel active" id="panel-cal">
-    <!-- 今天要处理：一行摘要条，点击展开详情 -->
-    <section class="today-box" id="today-box">
-      <button class="t-sum" id="today-toggle" aria-expanded="false" aria-controls="today-list">
-        <svg class="ts-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v8l4 3"/><circle cx="12" cy="14" r="8"/></svg>
-        <span class="ts-main" id="today-sum-text">今天要处理</span>
-        <span class="ts-amt" id="today-sum-amt"></span>
-        <svg class="ts-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-      </button>
-      <div class="today-detail" id="today-list"></div>
-    </section>
+    <div class="cal-layout">
+      <!-- 今天要处理：一行摘要条，点击展开详情 -->
+      <section class="today-box" id="today-box">
+        <button class="t-sum" id="today-toggle" aria-expanded="false" aria-controls="today-list">
+          <svg class="ts-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v8l4 3"/><circle cx="12" cy="14" r="8"/></svg>
+          <span class="ts-main" id="today-sum-text">今天要处理</span>
+          <span class="ts-amt" id="today-sum-amt"></span>
+          <svg class="ts-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="today-detail" id="today-list"></div>
+      </section>
 
-    <!-- 日历卡片（置顶） -->
-    <div class="cal-card">
-      <div class="cal-head">
-        <button id="prev-month" title="上个月" aria-label="上个月">‹</button>
-        <div class="ym" id="ym-label" role="button" tabindex="0" title="点击跳转年月">—</div>
-        <button class="today-btn" id="btn-today">今天</button>
-        <button id="next-month" title="下个月" aria-label="下个月">›</button>
+      <!-- 日历卡片 -->
+      <div class="cal-card">
+        <div class="print-title" id="print-title-cal">—</div>
+        <div class="cal-head">
+          <button id="prev-month" title="上个月" aria-label="上个月">‹</button>
+          <div class="ym" id="ym-label" role="button" tabindex="0" title="点击跳转年月">—</div>
+          <button class="today-btn" id="btn-today">今天</button>
+          <button id="next-month" title="下个月" aria-label="下个月">›</button>
+        </div>
+        <!-- 空状态：还没有任何档期时显示 -->
+        <div class="cal-empty" id="cal-empty" hidden>
+          <div class="ce-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M12 12v5M9.5 14.5h5"/></svg>
+          </div>
+          <div class="ce-title" id="cal-empty-title">还没有档期记录</div>
+          <div class="ce-sub" id="cal-empty-sub">点任意日期新建，或直接从这里开始第一条</div>
+          <button class="btn primary" id="empty-new" type="button">＋ 新建第一条档期</button>
+        </div>
+        <div class="weekdays" id="weekdays"></div>
+        <div class="grid" id="cal-grid"></div>
+        <button id="jump-trigger" class="jump-date" title="快速跳转到指定日期并建档期">
+          <span id="jump-trigger-text">快速跳转</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;opacity:.7"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/></svg>
+        </button>
       </div>
-      <div class="weekdays" id="weekdays"></div>
-      <div class="grid" id="cal-grid"></div>
-      <button id="jump-trigger" class="jump-date" title="快速跳转到指定日期并建档期">
-        <span id="jump-trigger-text">快速跳转</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;opacity:.7"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/></svg>
-      </button>
-    </div>
 
-    <!-- 临近未结提醒 -->
-    <section class="remind-box" id="remind-box"></section>
+      <!-- 临近未结提醒 -->
+      <section class="remind-box" id="remind-box"></section>
+
+      <!-- 右侧小结（桌面端右栏底部） -->
+      <section class="side-summary" id="side-summary"></section>
+    </div>
   </section>
 
   <!-- 统计面板 -->
@@ -167,8 +199,13 @@
           <span class="sy-label" id="stat-year-label">—</span>
           <button id="stat-next-year" type="button" title="下一年" aria-label="下一年">›</button>
         </div>
-        <button class="btn ghost" id="btn-manage-cat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M4 7h16M4 12h16M4 17h10"/></svg>管理资料库</button>
+        <button class="btn ghost" id="btn-manage-cat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M4 7h16M4 12h16M4 17h10"/></svg>类型 / 客户 / 项目</button>
       </div>
+    </div>
+    <div class="empty-hero stat-empty" id="stat-empty" hidden>
+      <div class="ce-title">还没有可统计的档期</div>
+      <div class="ce-sub">新建第一条档期并填写金额后，这里会出现实收与图表</div>
+      <button class="btn primary" type="button" data-empty-new>＋ 新建第一条档期</button>
     </div>
     <div class="stats-grid" id="stats-grid"></div>
     <div class="chart-card">
@@ -201,14 +238,20 @@
   <section class="panel" id="panel-ledger">
     <h3 class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>档期台账</h3>
     <div class="filters">
-      <input type="text" id="f-keyword" placeholder="搜索客户 / 项目">
-      <select id="f-category"><option value="">全部类型</option></select>
-      <select id="f-status">
-        <option value="">全部状态</option>
-        <option value="settled">已收齐</option>
-        <option value="unsettled">待收</option>
-      </select>
-      <select id="f-year"><option value="">全部年份</option></select>
+      <div class="f-search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="text" id="f-keyword" placeholder="搜索客户 / 项目 / 备注">
+      </div>
+      <div class="f-chips" id="f-chips" role="group" aria-label="结账状态筛选">
+        <button type="button" data-fst="" class="on" aria-pressed="true">全部</button>
+        <button type="button" data-fst="unsettled" aria-pressed="false">待收</button>
+        <button type="button" data-fst="settled" aria-pressed="false">已收齐</button>
+        <button type="button" data-fst="nocollect" aria-pressed="false">无需收款</button>
+      </div>
+      <select id="f-category" aria-label="按类型筛选"><option value="">全部类型</option></select>
+      <select id="f-year" aria-label="按年份筛选"><option value="">全部年份</option></select>
+      <!-- 与旧版 select 同名的隐藏值：chips 点击时同步，兼容原有筛选/导出逻辑 -->
+      <input type="hidden" id="f-status" value="">
     </div>
     <div class="ledger">
       <div class="count" id="ledger-count"></div>
@@ -221,7 +264,7 @@
 <div class="drawer-mask" id="drawer-mask">
   <div class="drawer" id="drawer">
     <div class="dh">
-      <h3 id="drawer-date">—</h3>
+      <div class="dh-txt"><h3 id="drawer-date">—</h3><div class="dh-sum" id="drawer-sum" hidden></div></div>
       <button class="close" id="drawer-close">×</button>
     </div>
     <div class="db" id="drawer-body"></div>
@@ -233,36 +276,49 @@
   <div class="modal">
     <div class="mh"><span id="form-title">新建档期</span><button class="close" id="form-close">×</button></div>
     <div class="mb">
-      <div class="field">
-        <label>档期日期 *</label>
-        <input type="date" id="f-date">
-        <div class="err" id="e-date" role="alert">请选择有效的档期日期</div>
-      </div>
-      <div class="field">
-        <label>约定回款日（默认同档期日期）</label>
-        <input type="date" id="f-due">
-      </div>
-      <div class="field">
-        <label>客户名称 *</label>
-        <input type="text" id="f-client" list="client-list" placeholder="选择或输入客户名称">
-        <datalist id="client-list"><option value="温德姆"><option value="晨溪宴"><option value="吾悦星悦"><option value="直单客户"></datalist>
-        <div class="err" id="e-client" role="alert">请填写客户名称</div>
-      </div>
-      <div class="field">
-        <label>项目名称 *</label>
-        <input type="text" id="f-project" list="project-list" placeholder="选择或输入项目名称">
-        <datalist id="project-list"><option value="婚礼跟拍"><option value="订婚"><option value="寿宴/生日宴"></datalist>
-        <div class="err" id="e-project" role="alert">请填写项目名称</div>
-      </div>
-      <div class="field">
-        <label>类型</label>
-        <input type="text" id="f-cat" list="cat-list" placeholder="选择或输入新类型">
-        <datalist id="cat-list"></datalist>
-      </div>
-      <div class="field">
-        <label>合同金额（¥，选填）</label>
-        <input type="number" id="f-amount" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
-        <div class="err" id="e-amount" role="alert">金额需为不小于 0 的数字</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>档期日期 *</label>
+          <!-- 原生 date 输入保留（值/事件兼容），视觉上由带农历的按钮代替，点击弹出滚轮选择器 -->
+          <input type="date" id="f-date" class="date-native" tabindex="-1" aria-hidden="true">
+          <button type="button" class="date-btn" id="f-date-btn" aria-label="选择档期日期">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+            <span class="db-main" id="f-date-text">选择日期</span>
+            <span class="db-sub" id="f-date-lunar"></span>
+          </button>
+          <div class="err" id="e-date" role="alert">请选择有效的档期日期</div>
+        </div>
+        <div class="field">
+          <label>约定回款日</label>
+          <input type="date" id="f-due" class="date-native" tabindex="-1" aria-hidden="true">
+          <button type="button" class="date-btn" id="f-due-btn" aria-label="选择约定回款日">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span class="db-main" id="f-due-text">同档期日期</span>
+            <span class="db-sub" id="f-due-lunar"></span>
+          </button>
+        </div>
+        <div class="field">
+          <label>客户名称 *</label>
+          <input type="text" id="f-client" list="client-list" placeholder="选择或输入客户名称">
+          <datalist id="client-list"><option value="温德姆"><option value="晨溪宴"><option value="吾星悦"><option value="直单客户"></datalist>
+          <div class="err" id="e-client" role="alert">请填写客户名称</div>
+        </div>
+        <div class="field">
+          <label>项目名称 *</label>
+          <input type="text" id="f-project" list="project-list" placeholder="选择或输入项目名称">
+          <datalist id="project-list"><option value="婚礼跟拍"><option value="订婚"><option value="寿宴/生日宴"></datalist>
+          <div class="err" id="e-project" role="alert">请填写项目名称</div>
+        </div>
+        <div class="field">
+          <label>类型</label>
+          <input type="text" id="f-cat" list="cat-list" placeholder="选择或输入新类型">
+          <datalist id="cat-list"></datalist>
+        </div>
+        <div class="field">
+          <label>合同金额（¥，选填）</label>
+          <input type="number" id="f-amount" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+          <div class="err" id="e-amount" role="alert">金额需为不小于 0 的数字</div>
+        </div>
       </div>
       <div class="field">
         <div class="switch-row">
@@ -276,6 +332,8 @@
         <label>备注</label>
         <textarea id="f-note" placeholder="注意事项、场地、联系人等"></textarea>
       </div>
+      <!-- 实时小结：已收 / 待收 / 结账状态 -->
+      <div class="form-sum" id="form-sum" aria-live="polite"></div>
     </div>
     <div class="mf">
       <button class="btn ghost" id="form-cancel">取消</button>
@@ -411,8 +469,14 @@
 <div class="wheel-drawer" id="wheel-drawer">
   <div class="wheel-head">
     <button id="wheel-cancel">取消</button>
-    <span>选择日期</span>
+    <span id="wheel-title">选择日期</span>
     <button id="wheel-ok" style="color:var(--accent-text);font-weight:var(--fw-bold);">确定</button>
+  </div>
+  <div class="wheel-quick" id="wheel-quick">
+    <button type="button" data-wq="today">今天</button>
+    <button type="button" data-wq="tomorrow">明天</button>
+    <button type="button" data-wq="sat">本周六</button>
+    <button type="button" data-wq="nextsat">下周六</button>
   </div>
   <div class="wheel-body">
     <div class="wheel-highlight"></div>
@@ -420,6 +484,7 @@
     <div class="wheel-col" id="wheel-month"><div class="wheel-items"></div></div>
     <div class="wheel-col" id="wheel-day"><div class="wheel-items"></div></div>
   </div>
+  <div class="wheel-preview" id="wheel-preview"></div>
 </div>
 
 <!-- PWA 安装引导条（Chrome/Edge/Android 走系统安装提示；iOS Safari 弹出「添加到主屏幕」步骤） -->
@@ -448,6 +513,12 @@
   <button class="ub-btn" id="update-now" type="button">立即刷新</button>
   <button class="ub-close" id="update-later" type="button" aria-label="稍后提醒">×</button>
 </div>
+
+<!-- 离线提示条（顶部细条，不拦截点击） -->
+<div class="offline-bar" id="offline-bar" hidden role="status" aria-live="polite">当前离线 · 改动仍会保存在本设备，联网后自动同步</div>
+<!-- 月历悬停浮卡 / 图表悬停提示 -->
+<div class="cal-tip" id="cal-tip" hidden></div>
+<div class="chart-tip" id="chart-tip" hidden></div>
 
 <script src="js/merge.js"></script>
 <script src="js/api.js"></script>
