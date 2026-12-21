@@ -1247,7 +1247,204 @@
       nextHtml+
       '<div class="ss-acts"><button class="btn ghost" type="button" id="ss-to-stat">查看统计</button><button class="btn ghost" type="button" id="ss-print">打印日程</button></div>';
     var b1=document.getElementById('ss-to-stat'); if(b1) b1.onclick=function(){ switchTab('stat'); };
-    var b2=document.getElementById('ss-print'); if(b2) b2.onclick=function(){ window.print(); };
+    var b2=document.getElementById('ss-print'); if(b2) b2.onclick=function(){ openPrintPreview(); };
+  }
+
+  // ---------- 打印日程（预览弹层 / 打印·另存 PDF / 导出 PNG 图片） ----------
+  // 微信、QQ 等内置浏览器和部分手机壳里 window.print() 会静默失效，所以先给一个 WYSIWYG 预览：
+  //   · 桌面 / 标准浏览器：点「打印 / 另存为 PDF」走系统打印（只打印预览里的 .print-sheet）
+  //   · 不支持打印的环境：点「导出图片」用 Canvas 生成高清 PNG，长按保存或下载后打印
+  var printCtx={y:0,m:0}, printImgUrl='';
+  function monthEventsSorted(y,m){
+    return events.filter(function(e){var d=parseDate(e.date);return d.getFullYear()===y&&d.getMonth()===m;}).sort(function(a,b){
+      if(a.date!==b.date) return a.date<b.date?-1:1;
+      var ca=a.createdAt||'', cb=b.createdAt||'';
+      return ca<cb?-1:(ca>cb?1:0);
+    });
+  }
+  // 与月历一致的 7 列网格（周一起始，补齐前后月，带真实年月日）
+  function monthGridCells(y,m){
+    var first=new Date(y,m,1), startDay=(first.getDay()+6)%7;
+    var daysIn=new Date(y,m+1,0).getDate(), prevDays=new Date(y,m,0).getDate();
+    var raw=[];
+    for(var i=startDay-1;i>=0;i--) raw.push({d:prevDays-i,m:m-1,y:y,other:true});
+    for(var d=1;d<=daysIn;d++) raw.push({d:d,m:m,y:y,other:false});
+    var tail=7-(raw.length%7); if(tail===7)tail=0;
+    for(var k=1;k<=tail;k++) raw.push({d:k,m:m+1,y:y,other:true});
+    return raw.map(function(c){
+      var mm=c.m, yy=c.y; if(mm<0){mm=11;yy--;} if(mm>11){mm=0;yy++;}
+      return {d:c.d,m:mm,y:yy,other:c.other,date:ymd(yy,mm,c.d)};
+    });
+  }
+  function weekdayOf(dateStr){
+    if(!dateStr) return '';
+    var p=dateStr.split('-');
+    return WEEK_CN[new Date(+p[0],+p[1]-1,+p[2]).getDay()];
+  }
+  function printSheetSummary(y,m){
+    var st=monthStats(y,m);
+    return st.cnt+' 场 · 合同 '+fmtMoneyText(st.total)+' · 已收 '+fmtMoneyText(st.real)+' · 待收 '+fmtMoneyText(st.un);
+  }
+  function buildPrintSheetHTML(y,m){
+    var list=monthEventsSorted(y,m);
+    var map={}; list.forEach(function(e){var d=normDate(e.date); if(d){(map[d]=map[d]||[]).push(e);} });
+    var cells=monthGridCells(y,m);
+    var grid=WK.map(function(w){return '<div class="ps-wd">周'+w+'</div>';}).join('');
+    cells.forEach(function(c){
+      var lu=lunarCell(c.y,c.m+1,c.d);
+      var evs=c.other?[]:(map[c.date]||[]);
+      var evHtml=evs.map(function(e){
+        return '<div class="ps-ev"><b>'+esc(e.client)+'</b> '+esc(e.project)+'<span class="amt"> · '+fmtMoneyText(e.amount)+'</span></div>';
+      }).join('');
+      grid+='<div class="ps-day'+(c.other?' other':'')+(evs.length?' has-ev':'')+'"><div class="ps-d"><span>'+c.d+'</span><span class="ps-l">'+esc(lu.label||'')+'</span></div>'+(evs.length?'<div class="ps-cnt">'+evs.length+' 场</div>':'')+evHtml+'</div>';
+    });
+    var rows=list.map(function(e){
+      var dd=normDate(e.date);
+      var sig=isFullySettled(e)?'已收齐':(noCollect(e)?'无需收款':'待收 '+fmtMoneyText(remaining(e)));
+      return '<div class="ps-row"><span class="d">'+(dd?dd.slice(5)+' '+weekdayOf(dd):'—')+'</span>'+
+        '<span class="m"><b>'+esc(e.client)+'</b> · '+esc(e.project)+' · '+esc(e.category)+'</span>'+
+        '<span class="a">合同 '+fmtMoneyText(e.amount)+' · 已收 '+fmtMoneyText(received(e))+' · '+sig+'</span></div>';
+    }).join('');
+    return '<div class="ps-head"><div class="ps-title">'+y+'年'+(m+1)+'月 日程表</div><div class="ps-sub">档期记录工作台 · '+printSheetSummary(y,m)+'</div></div>'+
+      '<div class="ps-grid">'+grid+'</div>'+
+      '<div class="ps-list"><div class="ps-list-t">本月档期明细（'+list.length+' 条）</div>'+(list.length?rows:'<div class="ps-empty">本月暂无档期记录</div>')+'</div>'+
+      '<div class="ps-foot">打印时间 '+fmtDateTime(new Date().toISOString())+'</div>';
+  }
+  function openPrintPreview(){
+    printCtx={y:viewYear,m:viewMonth};
+    document.getElementById('print-mtitle').textContent='打印预览 · '+viewYear+'年'+(viewMonth+1)+'月 日程表';
+    document.getElementById('print-sheet').innerHTML=buildPrintSheetHTML(viewYear,viewMonth);
+    openOverlay('print-mask','#print-go');
+    document.getElementById('print-mask').style.display='flex';
+  }
+  function closePrintPreview(){
+    var m=document.getElementById('print-mask'); if(!m||m.style.display==='none') return;
+    closeOverlay('print-mask'); m.style.display='none';
+  }
+  function doPrintSheet(){
+    if(typeof window.print!=='function'){ toast('当前浏览器不支持直接打印，请改用「导出图片」','error'); return; }
+    document.body.classList.add('print-preview-open');
+    var after=function(){ document.body.classList.remove('print-preview-open'); };
+    window.addEventListener('afterprint',after,{once:true});
+    try{ window.print(); }
+    catch(e){ after(); toast('调起打印失败，请改用「导出图片」','error'); return; }
+    setTimeout(after,500); // 兜底：个别浏览器 afterprint 触发时机不稳定
+  }
+  // Canvas 工具：文本截断加省略号 / 圆角矩形
+  function fitText(ctx,text,maxW){
+    if(ctx.measureText(text).width<=maxW) return text;
+    var t=text;
+    while(t.length>1 && ctx.measureText(t+'…').width>maxW) t=t.slice(0,-1);
+    return t+'…';
+  }
+  function roundedRect(ctx,x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+    ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+    ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+    ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+  }
+  // 生成高清 PNG（1240px 宽）：标题+月历网格（含农历、每天档期）+ 本月明细 + 页脚
+  function renderPrintImage(){
+    var y=printCtx.y, m=printCtx.m;
+    var list=monthEventsSorted(y,m);
+    var map={}; list.forEach(function(e){var d=normDate(e.date); if(d){(map[d]=map[d]||[]).push(e);} });
+    var cells=monthGridCells(y,m);
+    var rows=Math.ceil(cells.length/7);
+    var W=1240, padX=56, colW=(W-padX*2)/7;
+    var yTitle=72, yGridTop=166, wdH=42, rowH=176;
+    var gridBottom=yGridTop+wdH+rows*rowH;
+    var listTop=gridBottom+54, rowH2=38;
+    var H=listTop+36+Math.max(1,list.length)*rowH2+66;
+    var cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+    var ctx=cv.getContext('2d');
+    var SANS='"Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Heiti SC",sans-serif';
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,W,H);
+    ctx.textBaseline='alphabetic'; ctx.textAlign='left';
+    // 标题区
+    ctx.fillStyle='#111'; ctx.font='800 40px '+SANS; ctx.fillText(y+'年'+(m+1)+'月 日程表', padX, yTitle);
+    ctx.fillStyle='#444'; ctx.font='400 20px '+SANS; ctx.fillText('档期记录工作台 · '+printSheetSummary(y,m), padX, yTitle+38);
+    ctx.strokeStyle='#111'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(padX,yGridTop-22); ctx.lineTo(W-padX,yGridTop-22); ctx.stroke();
+    // 星期表头
+    ctx.fillStyle='#f0f0f0'; ctx.fillRect(padX,yGridTop,W-padX*2,wdH);
+    ctx.fillStyle='#111'; ctx.font='700 19px '+SANS; ctx.textAlign='center';
+    WK.forEach(function(w,i){ ctx.fillText('周'+w, padX+colW*i+colW/2, yGridTop+28); });
+    ctx.textAlign='left';
+    // 日期格
+    cells.forEach(function(c,idx){
+      var r=Math.floor(idx/7), col=idx%7;
+      var x=padX+col*colW, yy=yGridTop+wdH+r*rowH;
+      ctx.fillStyle=c.other?'#fafafa':'#ffffff'; ctx.fillRect(x,yy,colW,rowH);
+      ctx.strokeStyle='#b5b5b5'; ctx.lineWidth=1; ctx.strokeRect(x+0.5,yy+0.5,colW,rowH);
+      var lu=lunarCell(c.y,c.m+1,c.d);
+      ctx.fillStyle=c.other?'#9a9a9a':'#111'; ctx.font='700 25px '+SANS;
+      ctx.fillText(''+c.d, x+10, yy+31);
+      var dw=ctx.measureText(''+c.d).width;
+      if(lu.label){ ctx.font='400 15px '+SANS; ctx.fillStyle=c.other?'#aaaaaa':'#555'; ctx.fillText(lu.label, x+10+dw+10, yy+30); }
+      if(!c.other){
+        // 每天最多画 2 条档期卡片（浅灰圆角块：客户·项目 / 金额·状态），其余折叠为「+N 条（见明细）」
+        var evs=map[c.date]||[], maxEv=2, by=yy+42;
+        evs.slice(0,maxEv).forEach(function(e){
+          var bx=x+6, bw2=colW-12, bh=42;
+          ctx.fillStyle='#f0f0f0'; roundedRect(ctx,bx,by,bw2,bh,5); ctx.fill();
+          // 第一行：客户（粗体）+ · 项目（常规，超长省略）
+          ctx.font='700 14px '+SANS; ctx.fillStyle='#111';
+          var cw=ctx.measureText(e.client).width;
+          var clientShow=fitText(ctx, e.client, bw2-12);
+          ctx.fillText(clientShow, bx+6, by+17);
+          if(clientShow===e.client){
+            var rest=' · '+e.project, rw=bw2-12-cw-2;
+            if(rw>26){ ctx.font='400 14px '+SANS; ctx.fillStyle='#333'; ctx.fillText(fitText(ctx, rest, rw), bx+6+cw, by+17); }
+          }
+          // 第二行：金额 + 状态
+          var sig2=isFullySettled(e)?'已收齐':(noCollect(e)?'无需收款':'待收 '+fmtMoneyText(remaining(e)));
+          ctx.font='700 13px '+SANS; ctx.fillStyle='#444';
+          ctx.fillText(fitText(ctx, fmtMoneyText(e.amount)+' · '+sig2, bw2-12), bx+6, by+35);
+          by+=46;
+        });
+        if(evs.length>maxEv){ ctx.font='400 13px '+SANS; ctx.fillStyle='#666'; ctx.fillText('+'+(evs.length-maxEv)+' 条（见明细）', x+9, by+10); }
+      }
+    });
+    // 明细列表
+    ctx.fillStyle='#111'; ctx.font='800 24px '+SANS; ctx.fillText('本月档期明细（'+list.length+' 条）', padX, listTop);
+    var ly=listTop+38;
+    if(!list.length){ ctx.fillStyle='#555'; ctx.font='400 19px '+SANS; ctx.fillText('本月暂无档期记录', padX, ly+16); }
+    var rightW=390, midW=W-padX*2-130-rightW-24;
+    list.forEach(function(e){
+      var dd=normDate(e.date);
+      ctx.fillStyle='#111'; ctx.font='700 18px '+SANS; ctx.fillText(dd?(dd.slice(5)+' '+weekdayOf(dd)):'—', padX, ly+24);
+      ctx.font='400 18px '+SANS; ctx.fillStyle='#222';
+      ctx.fillText(fitText(ctx, e.client+' · '+e.project+' · '+e.category, midW), padX+130, ly+24);
+      var sig=isFullySettled(e)?'已收齐':(noCollect(e)?'无需收款':'待收 '+fmtMoneyText(remaining(e)));
+      ctx.textAlign='right'; ctx.font='700 18px '+SANS; ctx.fillStyle='#111';
+      ctx.fillText('合同 '+fmtMoneyText(e.amount)+' · '+sig, W-padX, ly+24);
+      ctx.textAlign='left';
+      ctx.strokeStyle='#d5d5d5'; ctx.lineWidth=1; ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(padX,ly+rowH2-8); ctx.lineTo(W-padX,ly+rowH2-8); ctx.stroke(); ctx.setLineDash([]);
+      ly+=rowH2;
+    });
+    // 页脚
+    ctx.fillStyle='#777'; ctx.font='400 15px '+SANS; ctx.textAlign='right';
+    ctx.fillText('打印时间 '+fmtDateTime(new Date().toISOString())+' · 档期记录工作台', W-padX, H-26);
+    ctx.textAlign='left';
+    return cv;
+  }
+  function openPrintImage(){
+    var cv;
+    try{ cv=renderPrintImage(); }catch(e){ toast('生成图片失败，请改用打印','error'); return; }
+    cv.toBlob(function(blob){
+      if(!blob){ toast('生成图片失败，请改用打印','error'); return; }
+      if(printImgUrl){ try{ URL.revokeObjectURL(printImgUrl); }catch(e){} }
+      printImgUrl=URL.createObjectURL(blob);
+      document.getElementById('print-img-el').src=printImgUrl;
+      var dl=document.getElementById('print-img-dl');
+      dl.href=printImgUrl; dl.setAttribute('download', printCtx.y+'年'+(printCtx.m+1)+'月-日程表.png');
+      openOverlay('print-img-mask','#print-img-dl');
+      document.getElementById('print-img-mask').style.display='flex';
+    },'image/png');
+  }
+  function closePrintImage(){
+    var m=document.getElementById('print-img-mask'); if(!m||m.style.display==='none') return;
+    closeOverlay('print-img-mask'); m.style.display='none';
   }
 
   function renderAll(){
@@ -1590,6 +1787,14 @@
     // drawer
     document.getElementById('drawer-close').onclick=closeDrawer;
     document.getElementById('drawer-mask').onclick=function(e){if(e.target.id==='drawer-mask')closeDrawer();};
+    // 打印预览 / 导出图片
+    document.getElementById('print-close').onclick=closePrintPreview;
+    document.getElementById('print-cancel').onclick=closePrintPreview;
+    document.getElementById('print-mask').onclick=function(e){if(e.target.id==='print-mask')closePrintPreview();};
+    document.getElementById('print-go').onclick=doPrintSheet;
+    document.getElementById('print-img').onclick=openPrintImage;
+    document.getElementById('print-img-close').onclick=closePrintImage;
+    document.getElementById('print-img-mask').onclick=function(e){if(e.target.id==='print-img-mask')closePrintImage();};
     // form
     document.getElementById('form-close').onclick=closeForm;
     document.getElementById('form-cancel').onclick=closeForm;
@@ -1819,7 +2024,7 @@
     document.getElementById('project-add-btn').onclick=addProject;
     document.getElementById('project-new').addEventListener('keydown',function(e){if(e.key==='Enter')addProject();});
     // esc 关闭
-    document.addEventListener('keydown',function(e){if(e.key==='Escape'){closeForm();closeConfirm();closeCatModal();closeDrawer();closeSettleModal();closeClearFinal();closeWheelPicker();closeCloudModal();}});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'){closeForm();closeConfirm();closeCatModal();closeDrawer();closeSettleModal();closeClearFinal();closeWheelPicker();closeCloudModal();closePrintImage();closePrintPreview();}});
   }
   function switchTab(t){document.querySelectorAll('.nav button').forEach(function(x){var on=x.getAttribute('data-tab')===t;x.classList.toggle('active',on);x.setAttribute('aria-selected',on?'true':'false');});document.querySelectorAll('.panel').forEach(function(p){p.classList.toggle('active',p.id==='panel-'+t);});}
 

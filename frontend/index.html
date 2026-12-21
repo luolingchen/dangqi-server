@@ -493,6 +493,33 @@
   <div class="wheel-preview" id="wheel-preview"></div>
 </div>
 
+<!-- 打印预览（当月日程表：打印 / 另存 PDF / 导出图片；微信等内置浏览器不支持 window.print 时用图片） -->
+<div class="modal-mask print-mask" id="print-mask">
+  <div class="modal print-modal">
+    <div class="mh"><span id="print-mtitle">打印预览</span><button class="close" id="print-close" type="button" aria-label="关闭">×</button></div>
+    <div class="mb">
+      <div class="print-hint">点「打印 / 另存为 PDF」会调起系统打印；微信 / QQ 等内置浏览器若无法打印，可点「导出图片」后长按保存，或下载后打印。</div>
+      <div class="print-sheet" id="print-sheet"></div>
+    </div>
+    <div class="mf">
+      <button class="btn ghost" id="print-img" type="button">导出图片</button>
+      <button class="btn ghost" id="print-cancel" type="button">关闭</button>
+      <button class="btn primary" id="print-go" type="button">打印 / 另存为 PDF</button>
+    </div>
+  </div>
+</div>
+<!-- 日程表图片（手机长按保存 / 桌面下载） -->
+<div class="modal-mask" id="print-img-mask">
+  <div class="modal" style="max-width:520px;">
+    <div class="mh"><span>日程表图片</span><button class="close" id="print-img-close" type="button" aria-label="关闭">×</button></div>
+    <div class="mb">
+      <div class="print-img-tip">手机端长按图片可保存到相册；桌面端点「下载图片」，也可直接打印图片。</div>
+      <img id="print-img-el" class="print-img-el" alt="本月日程表图片">
+      <div class="print-img-acts"><a class="btn primary" id="print-img-dl" download="richengbiao.png" href="#">下载图片</a></div>
+    </div>
+  </div>
+</div>
+
 <!-- PWA 安装引导条（Chrome/Edge/Android 走系统安装提示；iOS Safari 弹出「添加到主屏幕」步骤） -->
 <div class="pwa-banner" id="pwa-install" hidden role="region" aria-label="安装应用">
   <div class="pwa-txt"><b id="pwa-install-title">安装到桌面</b><span id="pwa-install-desc">离线也能用，像 App 一样打开</span></div>

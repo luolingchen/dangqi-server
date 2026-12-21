@@ -959,3 +959,77 @@
 
   /* 4 · 档期「添加时间」：抽屉内低调显示，台账展开明细为普通单元格 */
   .day-ev .de-added{color:var(--txt3);}
+
+  /* ================================================================
+     打印日程：预览弹层（A4 日程表） + 打印 / 导出 PNG 图片
+     ================================================================ */
+  .modal.print-modal{max-width:880px;}
+  .print-hint{font-size:var(--fs-sm);color:var(--txt2);margin:0 0 10px;line-height:1.55;}
+  .print-sheet{background:#fff;color:#111;border:1px solid var(--border);border-radius:var(--r-sm);padding:18px 18px 14px;max-height:56vh;overflow:auto;font-size:12px;line-height:1.45;}
+  .print-sheet .ps-grid{min-width:0;}
+  /* 格子里的「N 场」角标：仅手机预览显示（桌面预览 / 打印 / 图片都用完整档期条目） */
+  .ps-cnt{display:none;}
+  /* 手机端预览：7 列放不下完整档期文字 → 格子里只留 公历+农历+「N 场」角标，档期明细看下方列表（可读性优先） */
+  @media(max-width:768px){
+    .print-sheet{padding:12px 10px 10px;max-height:50vh;}
+    .ps-title{font-size:16px;}
+    .ps-sub{font-size:10.5px;}
+    .ps-wd{font-size:11px;padding:4px 0;}
+    .ps-day{min-height:52px;padding:3px 3px;gap:1px;}
+    .ps-day.has-ev{background:#f7f7f7;}
+    .ps-day .ps-d{font-size:12px;gap:2px;}
+    .ps-day .ps-d .ps-l{font-size:9px;}
+    .print-sheet .ps-ev{display:none;}
+    .print-sheet .ps-cnt{display:block;font-size:9.5px;font-weight:700;color:#222;background:#e4e4e4;border-radius:3px;padding:0 2px;text-align:center;line-height:1.6;margin-top:1px;white-space:nowrap;}
+    .ps-list-t{font-size:12px;}
+    .ps-row{flex-wrap:wrap;gap:1px 8px;font-size:11px;}
+    .ps-row .d{width:70px;}
+    .ps-row .m{flex:1 1 60%;}
+    .ps-row .a{white-space:normal;padding-left:78px;}
+    .ps-row .a{color:#333;}
+  }
+  .ps-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;border-bottom:2px solid #111;padding-bottom:8px;}
+  .ps-title{font-size:19px;font-weight:800;color:#111;letter-spacing:.5px;}
+  .ps-sub{font-size:12px;color:#444;}
+  .ps-grid{display:grid;grid-template-columns:repeat(7,1fr);border-left:1px solid #b5b5b5;border-top:1px solid #b5b5b5;}
+  .ps-wd{background:#f0f0f0;font-weight:700;text-align:center;padding:5px 0;border-right:1px solid #b5b5b5;border-bottom:1px solid #b5b5b5;font-size:12px;color:#111;}
+  .ps-day{min-height:80px;border-right:1px solid #b5b5b5;border-bottom:1px solid #b5b5b5;padding:4px 5px 5px;color:#111;display:flex;flex-direction:column;gap:2px;min-width:0;}
+  .ps-day.other{color:#9a9a9a;background:#fafafa;}
+  .ps-day .ps-d{display:flex;align-items:baseline;gap:5px;font-weight:700;font-size:14px;line-height:1.2;}
+  .ps-day .ps-d .ps-l{font-weight:400;font-size:10.5px;color:#555;}
+  .ps-day.other .ps-d .ps-l{color:#aaa;}
+  .ps-ev{font-size:10.5px;line-height:1.4;background:#efefef;border-radius:3px;padding:1px 4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-all;}
+  .ps-ev b{font-weight:700;}
+  .ps-ev .amt{color:#333;white-space:nowrap;}
+  .ps-list{margin-top:12px;}
+  .ps-list-t{font-size:13px;font-weight:700;margin:0 0 4px;color:#111;}
+  .ps-row{display:flex;gap:8px;padding:4px 0;border-bottom:1px dashed #ccc;font-size:11.5px;color:#111;align-items:baseline;}
+  .ps-row .d{flex:none;font-weight:700;width:76px;}
+  .ps-row .m{flex:1;min-width:0;}
+  .ps-row .a{flex:none;white-space:nowrap;}
+  .ps-foot{margin-top:10px;font-size:10.5px;color:#666;text-align:right;}
+  .ps-empty{font-size:12px;color:#555;padding:8px 0;}
+  .print-img-tip{font-size:var(--fs-sm);color:var(--txt2);margin:0 0 10px;line-height:1.55;}
+  .print-img-el{display:block;width:100%;height:auto;border:1px solid var(--border);border-radius:var(--r-xs);background:#fff;}
+  .print-img-acts{margin-top:12px;display:flex;justify-content:flex-end;}
+  a.btn{text-decoration:none;}
+
+  /* 打印预览打开时：打印媒体只输出 .print-sheet，隐藏应用主体与弹窗按钮 */
+  @media print{
+    body.print-preview-open{background:#fff !important;}
+    body.print-preview-open > *:not(#print-mask){display:none !important;}
+    body.print-preview-open #print-mask{display:block !important;position:static !important;inset:auto !important;padding:0 !important;background:#fff !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;overflow:visible !important;animation:none !important;}
+    body.print-preview-open #print-mask .print-modal{display:block !important;max-width:none !important;width:100% !important;max-height:none !important;height:auto !important;border:none !important;box-shadow:none !important;border-radius:0 !important;background:#fff !important;animation:none !important;overflow:visible !important;padding-bottom:0 !important;}
+    body.print-preview-open #print-mask .mh,
+    body.print-preview-open #print-mask .mf,
+    body.print-preview-open #print-mask .print-hint{display:none !important;}
+    body.print-preview-open #print-mask .mb{padding:0 !important;overflow:visible !important;display:block !important;max-height:none !important;}
+    body.print-preview-open .print-sheet{max-height:none !important;overflow:visible !important;border:none !important;padding:0 !important;border-radius:0 !important;background:#fff !important;color:#111 !important;font-size:12px !important;}
+    body.print-preview-open .print-sheet .ps-grid{min-width:0 !important;}
+    body.print-preview-open .ps-wd,
+    body.print-preview-open .ps-ev{background:#f0f0f0 !important;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;}
+    body.print-preview-open .ps-grid,
+    body.print-preview-open .ps-day,
+    body.print-preview-open .ps-wd{border-color:#999 !important;}
+    body.print-preview-open .ps-row,.ps-list{break-inside:avoid;}
+  }

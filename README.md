@@ -46,6 +46,7 @@ Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, upda
 - UI 体验（第三批）：统计页分层（2 张主卡「当月实收 / 当年实收」带环比▲▼/同比与「新增/持平」，4 张次卡）；柱状图与客户 Top5 悬停提示（合同/已收/未收）、svg `role=img + aria-label`；桌面端月历悬停浮卡（当天几场 · 合同 · 待收 + 明细）；台账卡片可扫读（日期块含星期、类型胶囊、待收过约定回款日红字「逾期 N 天」、手机左滑展开/右滑收起）；当日抽屉头部汇总「N 场 · 合同 · 待收 / 已全部收齐」；日历格 `role=button + aria-label`（月日/农历/今天/N 条档期）；`:focus-visible` 键盘焦点环；断网时顶部离线提示条（不拦截点击）、同步中云按钮呼吸动画。
 - UI 体验（第四批收尾）：金额 `¥` 符号缩小一号（`fmtMoney` 输出 `<span class="cur">¥</span>`，纯文本场景用 `fmtMoneyText`）；统计柱状图「合同额 / 实收」口径切换 chip（合同额=已收/未收堆叠，实收=单色绿柱并按当年最大月实收重新缩放；标题/图例/柱顶数值/aria-label/悬停提示同步，选择记在 localStorage `wb_dangqi_chart_mode`）；全部可点按钮 / 控件触控热区统一 ≥ 40px（月历年月、年份切换、资料库行操作、弹窗关闭、滚轮快捷日期、表单按钮、回收站、安装/更新提示条、口径 chip 等）。
 - 档期「添加时间」：点开某天的抽屉后，每条档期显示「添加于 YYYY-MM-DD HH:mm」（`createdAt` 本地时间）；台账卡片展开后的明细网格也有「添加时间」一格（缺失/非法时间自动隐藏）。
+- 打印日程（月历右栏「打印日程」）：不再直接调 `window.print()`（微信/QQ 内置浏览器、部分手机壳会静默失效），改为先弹「打印预览」——A4 风格日程表（标题+本月汇总、7 列月历含农历与每天档期、本月档期明细、打印时间）；底部三个按钮：**打印 / 另存为 PDF**（仅打印预览里的 `.print-sheet`）、**导出图片**（Canvas 生成 1240px 宽高清 PNG，弹层内长按保存或下载，任何环境可用）、关闭。手机端预览为底部抽屉：格子里只显示公历+农历+「N 场」角标，完整信息看下方明细列表。
 - 外观：三主题 `warm`（护眼米黄）/ `light`（纯白）/ `dark`（中性石墨黑，品牌琥珀金仅作强调色）；日历同格双显：上排公历数字（保持原字号居中：桌面 15px / 窄屏 13px）+ 下排农历小字（桌面 11px / 平板 10px / 手机 9px / 超窄 8px；`初一` 显示月份名如「冬月」「闰四月」并用强调色高亮，其余显示「初二…三十」）；悬停给「公历 YYYY-MM-DD · 农历 冬月初二」；手机端日期双行区统一下移让开右上角客户角标。
 - 主库保存**不依赖** Supabase：Supabase 未配置/不可达时只在界面提示「镜像待同步」，主库照常可用；`/api/sync/status` 可查进度与上次错误。
 - 如何确认镜像完成：镜像成功后后端日志打印 `[mirror] 已同步 userId=… revision=N → dangqi-data/users/<uid>/data.json`；前端在 `pending` 期间每 2 秒轮询 `/api/sync/status`，成功后顶部徽标与弹窗自动从「镜像待同步」翻成「已同步」（失败重试期间放宽到 5 秒）。
@@ -84,6 +85,7 @@ node tests/e2e/lunar.e2e.cjs          # 10 项（同格双显：公历大字+农
 node tests/e2e/ui-batch.e2e.cjs       # 34 项（双栏 Dashboard / Bottom Sheet / 筛选 chips+合计 / 空状态 / 日期滚轮带农历 / 表单两列+实时小结 / 主题 auto / 打印）
 node tests/e2e/ui-polish.e2e.cjs      # 30 项（统计分层+环比 / 图表悬停提示 / 月历悬停浮卡 / 台账扫读+逾期 / 抽屉汇总 / aria 与 focus-visible / 离线提示条）
 node tests/e2e/ui-final.e2e.cjs       # 21 项（¥ 符号缩小 / 柱状图口径切换+记忆 / 触控热区 ≥ 40px 全量实测）
+node tests/e2e/print.e2e.cjs          # 29 项（打印预览弹层 / window.print 调用 / 打印媒体只输出预览 / Canvas 导出 PNG / 空月份 / 手机端底部抽屉）
 node tests/e2e/fix-regression.e2e.cjs # 66 项（UI 回归 + 单测 tombstone + 双端同步 + 跨端回收站 + 镜像延迟告警 UI）
 ```
 
