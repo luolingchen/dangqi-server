@@ -22,9 +22,6 @@
   var clientOptions=['温德姆','晨溪宴','吾悦星悦','直单客户'];
   var projectOptions=['婚礼跟拍','订婚','寿宴/生日宴'];
   var viewYear, viewMonth; // month 0-indexed
-  // 日历显示模式：solar=公历数字（默认）/ lunar=农历（初一显示月份名，其余显示「初二…三十」），一键切换并记住
-  var CAL_MODE_KEY='wb_dangqi_cal_mode';
-  var calMode=(function(){ try{ return localStorage.getItem(CAL_MODE_KEY)==='lunar'?'lunar':'solar'; }catch(e){ return 'solar'; } })();
   var editingId=null, formDate=null, formPayments=[];
   var WK=['一','二','三','四','五','六','日'];
 
@@ -361,22 +358,15 @@
     document.getElementById('ym-label').textContent=viewYear+'年'+pad(viewMonth+1)+'月';
   }
   // 农历格文字：初一显示月份名（如「冬月」「闰四月」），其余显示日名（初二…三十）
-  function lunarLabel(y,m,d){
+  function lunarCell(y,m,d){
     try{
-      var lu=solarToLunar(y,m,d); if(!lu) return String(d);
-      if(lu.day===1) return lu.text.replace(/初一$/,'');
-      return lu.text.slice(-2);
-    }catch(e){ return String(d); }
-  }
-  function updateCalModeBtn(){
-    var btn=document.getElementById('btn-cal-mode'); if(!btn) return;
-    btn.textContent=calMode==='lunar'?'公历':'农历';
-    var tip=calMode==='lunar'?'切换为公历显示':'切换为农历显示';
-    btn.title=tip; btn.setAttribute('aria-label',tip);
-    btn.setAttribute('aria-pressed', calMode==='lunar'?'true':'false');
+      var lu=solarToLunar(y,m,d);
+      if(!lu) return {label:'', first:false, full:''};
+      if(lu.day===1) return {label:lu.text.replace(/初一$/,''), first:true, full:lu.text};
+      return {label:lu.text.slice(-2), first:false, full:lu.text};
+    }catch(e){ return {label:'', first:false, full:''}; }
   }
   function renderCal(){
-    updateCalModeBtn();
     var wk=document.getElementById('weekdays');
     wk.innerHTML=WK.map(function(w){return '<div>'+w+'</div>';}).join('');
     var grid=document.getElementById('cal-grid');
@@ -398,14 +388,12 @@
       var dateStr=ymd(y,m,c.d);
       var isToday=dateStr===t;
       var cls='cell'+(c.other?' other':'')+(isToday?' today':'');
-      var inner;
-      if(calMode==='lunar'){
-        // 农历模式：主文字显示农历日；悬停 title 里给出对应公历日期
-        inner='<span class="dnum lunar" title="公历 '+y+'-'+pad(m+1)+'-'+pad(c.d)+'">'+lunarLabel(y,m+1,c.d)+'</span>';
-      } else {
-        var luTip=solarToLunar(y,m+1,c.d);
-        inner='<span class="dnum" title="'+(luTip?('农历 '+luTip.text):'')+'">'+c.d+'</span>';
-      }
+      // 同格双显：上排公历大字（保持原字号居中）+ 下排农历小字（初一显示月份名）
+      var lu=lunarCell(y,m+1,c.d);
+      var inner='<span class="cell-date" title="公历 '+dateStr+(lu.full?(' · 农历 '+lu.full):'')+'">'+
+        '<span class="dnum">'+c.d+'</span>'+
+        (lu.label?('<span class="lunar-txt'+(lu.first?' lunar-first':'')+'">'+esc(lu.label)+'</span>'):'')+
+        '</span>';
       var evs=map[dateStr];
       if(!c.other && evs){
         // 只有「真正收齐」才标绿；合同金额为 0 且无收款、或尚有未结款的，一律按「有档期」暖橙色显示
@@ -1320,12 +1308,6 @@
     ymEl.onclick=function(){openWheelPicker('jump');};
     ymEl.onkeydown=function(ev){if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openWheelPicker('jump');}};
     document.getElementById('btn-today').onclick=function(){var d=new Date();viewYear=d.getFullYear();viewMonth=d.getMonth();renderAll();switchTab('cal');};
-    // 农历 / 公历 一键切换（记住偏好到 localStorage）
-    document.getElementById('btn-cal-mode').onclick=function(){
-      calMode=(calMode==='lunar')?'solar':'lunar';
-      try{ localStorage.setItem(CAL_MODE_KEY,calMode); }catch(e){}
-      renderCal();
-    };
     // backup
     document.getElementById('btn-export').onclick=exportJSON;
     document.getElementById('btn-import').onclick=function(){document.getElementById('file-input').click();};

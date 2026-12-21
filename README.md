@@ -42,7 +42,7 @@ Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, upda
   - 配置类（类型/客户库/项目库）是 LWW-Element-Set：每个名字带 `added/deleted` 时间戳，`added > deleted` 才在册（删除不会再被并集复活，重新添加写更新的 `added` 可复活）；
   - `SCHEMA_VERSION` 固定为 1（云端存量都是 1）。
 - 首次打开是**干净的空台账**（不预置演示档期）；类型 / 项目等下拉预设只是输入建议，不算档期数据。
-- 外观：三主题 `warm`（护眼米黄）/ `light`（纯白）/ `dark`（中性石墨黑，品牌琥珀金仅作强调色）；日历头部「农历 / 公历」按钮一键切换格子主文字（农历模式：初一显示月份名如「冬月」，其余显示「初二…三十」；另一模式悬停 title 给出对照日期），偏好存 `localStorage.wb_dangqi_cal_mode`。
+- 外观：三主题 `warm`（护眼米黄）/ `light`（纯白）/ `dark`（中性石墨黑，品牌琥珀金仅作强调色）；日历同格双显：上排公历数字（保持原字号居中：桌面 15px / 窄屏 13px）+ 下排农历小字（桌面 11px / 平板 10px / 手机 9px / 超窄 8px；`初一` 显示月份名如「冬月」「闰四月」并用强调色高亮，其余显示「初二…三十」）；悬停给「公历 YYYY-MM-DD · 农历 冬月初二」；手机端日期双行区统一下移让开右上角客户角标。
 - 主库保存**不依赖** Supabase：Supabase 未配置/不可达时只在界面提示「镜像待同步」，主库照常可用；`/api/sync/status` 可查进度与上次错误。
 - 如何确认镜像完成：镜像成功后后端日志打印 `[mirror] 已同步 userId=… revision=N → dangqi-data/users/<uid>/data.json`；前端在 `pending` 期间每 2 秒轮询 `/api/sync/status`，成功后顶部徽标与弹窗自动从「镜像待同步」翻成「已同步」（失败重试期间放宽到 5 秒）。
 - 自启动/自动重启：Docker Compose 的 `api`、`caddy` 均配置 `restart: unless-stopped`（进程崩溃/容器退出自动拉起，Docker 服务随系统自启）；裸机 systemd 单元为 `Restart=always` + `WantedBy=multi-user.target`。
@@ -76,7 +76,7 @@ node tests/e2e/import.e2e.cjs         # 9 项
 node tests/e2e/dirty.e2e.cjs          # 7 项
 node tests/e2e/pwa.e2e.cjs            # 11 项（Service Worker / 预缓存 / 断网刷新 / 断网录单）
 node tests/e2e/pwa-guide.e2e.cjs      # 18 项（安装引导：Chrome prompt / iOS 步骤 / 免打扰 / standalone；更新提示：waiting SW → 立即刷新）
-node tests/e2e/lunar.e2e.cjs          # 12 项（日历公历/农历一键切换、初一显示月份名、偏好持久化）
+node tests/e2e/lunar.e2e.cjs          # 10 项（同格双显：公历大字+农历小字、初一月份名、11 个视口宽度布局实测无重叠）
 node tests/e2e/fix-regression.e2e.cjs # 66 项（UI 回归 + 单测 tombstone + 双端同步 + 跨端回收站 + 镜像延迟告警 UI）
 ```
 
