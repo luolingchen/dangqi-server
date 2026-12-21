@@ -80,33 +80,34 @@
     --shadow-sm:0 1px 2px rgba(78,66,50,0.08);
   }
   /* 真暗色主题 —— 原代码不存在此块，标称 dark 的其实是护眼米黄 */
+  /* 真暗色：中性石墨黑（不再用米黄/暖棕底色），仅保留品牌琥珀金作强调色 */
   [data-theme="dark"]{
-    --bg:#14110c;
-    --bg2:#191510;
-    --card:#1d1811;
-    --card2:#241e15;
-    --border:rgba(224,163,85,0.16);
-    --border2:rgba(224,163,85,0.30);
-    --txt:#f1e8d9;
-    --txt2:rgba(241,232,217,0.70);
-    --txt3:rgba(241,232,217,0.50);
+    --bg:#0f1013;
+    --bg2:#15171c;
+    --card:#1b1d23;
+    --card2:#24272f;
+    --border:rgba(255,255,255,0.09);
+    --border2:rgba(255,255,255,0.19);
+    --txt:#eef0f4;
+    --txt2:rgba(238,240,244,0.72);
+    --txt3:rgba(238,240,244,0.48);
     --accent:#e0a355;
     --accent2:#c9863a;
-    --accent-text:#e8b673;
-    --on-accent:#2a1a06;
-    --green:#8fb573;
-    --green-text:#9cc47f;
-    --green-bg:rgba(143,181,115,0.16);
-    --on-green:#0d2818;      /* 补定义：原缺失，误继承 warm 的深橄榄 */
-    --amber:#d9a13a;
-    --amber-text:#e0ae4d;
-    --amber-bg:rgba(217,161,58,0.16);
-    --red:#e0705a;
-    --red-text:#e8846f;
-    --red-bg:rgba(224,112,90,0.15);
-    --sched:#d9985a;
-    --shadow:0 1px 2px rgba(0,0,0,0.35), 0 8px 24px rgba(0,0,0,0.40);
-    --shadow-sm:0 1px 2px rgba(0,0,0,0.35);
+    --accent-text:#ecb878;
+    --on-accent:#211405;
+    --green:#55b788;
+    --green-text:#7fd6a8;
+    --green-bg:rgba(85,183,136,0.16);
+    --on-green:#06231a;
+    --amber:#e0aa52;
+    --amber-text:#f0bd66;
+    --amber-bg:rgba(224,170,82,0.16);
+    --red:#e26b5c;
+    --red-text:#f2907f;
+    --red-bg:rgba(226,107,92,0.16);
+    --sched:#e09a5c;
+    --shadow:0 1px 2px rgba(0,0,0,0.50), 0 8px 24px rgba(0,0,0,0.45);
+    --shadow-sm:0 1px 2px rgba(0,0,0,0.40);
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
   html,body{margin:0;padding:0;}
@@ -247,12 +248,14 @@
   /* 日历 */
   .cal-card{background:var(--card2);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin:0 0 12px;box-shadow:var(--shadow);}
   /* 日历头部：收敛为 4 个控件单行放下（‹ · 可点年月 · 今天 · ›），« » 已移除 */
-  .cal-head{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:8px;margin-bottom:12px;}
+  .cal-head{display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:8px;margin-bottom:12px;}
   .cal-head .ym{font-size:var(--fs-lg);font-weight:var(--fw-bold);text-align:center;cursor:pointer;border-radius:var(--r-xs);padding:7px 4px;user-select:none;-webkit-tap-highlight-color:transparent;}
   .cal-head .ym:active{opacity:.7;}
   .cal-head button{width:42px;height:42px;border-radius:var(--r-xs);border:1px solid var(--border2);background:var(--card2);color:var(--txt);font-size:var(--fs-lg);cursor:pointer;display:flex;align-items:center;justify-content:center;}
   .cal-head button:active{transform:scale(.94);}
   .cal-head .today-btn{width:auto;padding:0 14px;font-size:var(--fs-md);font-weight:var(--fw-medium);}
+  .cal-head .mode-btn{width:auto;padding:0 11px;font-size:var(--fs-sm);font-weight:var(--fw-medium);}
+  .cell .dnum.lunar{letter-spacing:-0.02em;}
 
   .weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px;}
   .weekdays div{text-align:center;font-size:var(--fs-sm);color:var(--txt2);font-weight:var(--fw-medium);padding:2px 0;}
@@ -469,6 +472,7 @@
     .stats-grid{grid-template-columns:repeat(2,1fr);}
     .filters{grid-template-columns:repeat(2,1fr);}
     .nav{position:fixed;bottom:0;left:0;right:0;top:auto;margin:0;border-radius:0;border-left:none;border-right:none;border-bottom:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:rgba(40,36,28,.96);backdrop-filter:blur(8px);}
+    [data-theme="dark"] .nav{background:rgba(17,19,24,.94);border-top:1px solid var(--border);}   /* 暗色底部导航同步改中性黑 */
     .nav button{flex-direction:column;height:auto;padding:5px 0;font-size:var(--fs-xs);gap:3px;}
     .nav button svg{width:20px;height:20px;}
     .cal-card{padding:10px;margin:0 0 12px;}
@@ -504,7 +508,13 @@
     content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
     background:
       radial-gradient(1000px 520px at 14% -6%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 60%),
-      radial-gradient(900px 520px at 106% 4%, color-mix(in srgb, var(--accent2) 11%, transparent), transparent 60%);
+      radial-gradient(900px 520px at 106% 4%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 60%);
+  }
+  /* 暗色主题：环境光晕改为冷调中性微光，不让边角泛出米黄 */
+  [data-theme="dark"] body::before{
+    background:
+      radial-gradient(1000px 520px at 14% -6%, rgba(130,150,190,0.09), transparent 60%),
+      radial-gradient(900px 520px at 106% 4%, rgba(130,150,190,0.06), transparent 60%);
   }
 
   /* 标题字距与层级（Apple：大字距收紧，正文贴近 0） */

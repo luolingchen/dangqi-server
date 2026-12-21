@@ -120,16 +120,17 @@ const bannerState = (page) => page.evaluate(() => {
       try {
         await page.goto(S2.base + '/', { waitUntil: 'domcontentloaded' });
         const ready = await waitFor(() => page.evaluate(async () => { if (!('serviceWorker' in navigator)) return false; const r = await navigator.serviceWorker.ready; return !!(r && r.active) && !!navigator.serviceWorker.controller; }), 8000, 200);
-        check(!!ready, '首次加载：Service Worker v2 已激活并接管页面', '');
+        check(!!ready, '首次加载：Service Worker 已激活并接管页面', '');
         const v0 = await page.evaluate(async () => (await caches.keys()).sort().join(','));
-        check(v0 === 'dangqi-shell-v2', '当前缓存版本 dangqi-shell-v2', v0);
+        check(/^dangqi-shell-v\d+$/.test(v0), '当前缓存版本 ' + v0, v0);
         const hidden0 = await page.evaluate(() => document.getElementById('update-bar').hidden);
         check(hidden0 === true, '没有新版本时不显示更新提示条', '');
 
-        // 模拟发布新版本：sw.js 缓存版本号 v2 → v3
+        // 模拟发布新版本：sw.js 缓存版本号 +1
+        const nextVer = v0.replace(/v(\d+)$/, (m, n) => 'v' + (Number(n) + 1));
         const swFile = path.join(tmpFront, 'sw.js');
-        const swNew = fs.readFileSync(swFile, 'utf8').replace("dangqi-shell-v2", "dangqi-shell-v3");
-        if (!/dangqi-shell-v3/.test(swNew)) throw new Error('sw.js 版本号替换失败');
+        const swNew = fs.readFileSync(swFile, 'utf8').replace(v0, nextVer);
+        if (swNew.indexOf(nextVer) < 0) throw new Error('sw.js 版本号替换失败');
         fs.writeFileSync(swFile, swNew);
         await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()).catch(() => {}));
 
@@ -140,9 +141,9 @@ const bannerState = (page) => page.evaluate(() => {
         await page.click('#update-now');
         await sleep(600);
         const reloaded = await waitFor(async () => {
-          try { const st = await page.evaluate(async () => ({ caches: (await caches.keys()).sort().join(','), barHidden: document.getElementById('update-bar').hidden, title: document.title })); return st.caches === 'dangqi-shell-v3' && st.barHidden === true ? st : false; } catch (e) { return false; }
+          try { const st = await page.evaluate(async () => ({ caches: (await caches.keys()).sort().join(','), barHidden: document.getElementById('update-bar').hidden, title: document.title })); return st.caches === nextVer && st.barHidden === true ? st : false; } catch (e) { return false; }
         }, 8000, 200);
-        check(!!reloaded && reloaded.title === '档期记录工作台', '点「立即刷新」→ 页面自动刷新，新缓存 dangqi-shell-v3 生效，提示条消失', reloaded && JSON.stringify(reloaded));
+        check(!!reloaded && reloaded.title === '档期记录工作台', '点「立即刷新」→ 页面自动刷新，新缓存 ' + nextVer + ' 生效，提示条消失', reloaded && JSON.stringify(reloaded));
         check(errors.filter((e) => !/Execution context was destroyed|Navigating frame/i.test(e)).length === 0, '无未捕获 JS 异常（忽略刷新瞬间的上下文销毁）', errors.slice(0, 2).join(' | ') || '0 条');
       } finally { await ctx.close(); await S2.close(); }
     }
