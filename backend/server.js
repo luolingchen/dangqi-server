@@ -14,10 +14,12 @@ function main() {
   const app = createApp({ db, config });
   const server = http.createServer(app.handler);
   app.mirror.start();
+  app.backup.start();
 
   server.listen(config.port, config.host, () => {
     console.log('[dangqi-server] listening on http://' + config.host + ':' + config.port);
     console.log('[dangqi-server] db=' + config.dbPath + ' static=' + (config.staticDir || '(off)') + ' mirror=' + (config.supabase.enabled ? 'on → ' + config.supabase.url + '/' + config.supabase.bucket : 'off(未配置 SUPABASE_URL/SERVICE_KEY)'));
+    console.log('[dangqi-server] backup=' + (config.backup.enabled ? 'on → ' + config.backup.dir + ' every ' + Math.round((config.backup.intervalMs / 3600000) * 100) / 100 + 'h keep ' + config.backup.keep : 'off'));
   });
 
   let closing = false;

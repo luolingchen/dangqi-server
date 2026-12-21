@@ -142,3 +142,52 @@ test('收款口径谓词：0 金额且无收款 → noCollect，不算待收/逾
 test('schemaVersion 常量保持 1（云端存量都是 1，禁止升版）', () => {
   assert.equal(M.SCHEMA_VERSION, 1);
 });
+
+test('回收站跨端：A 删除进回收站 → B 合并后也看到回收站条目；B 恢复 → A 合并后事件复活且回收站清空', () => {
+  const now = 1_700_000_000_000;
+  const ev = { id: 'x', date: '2026-12-10', client: '甲', amount: 1000, updatedAt: 100 };
+  // A 把 x 移入回收站：事件不在 events，deletedIds 有 x，trash 有 x
+  const A = baseData({ deletedIds: [{ id: 'x', deletedAt: now }], trash: [Object.assign({}, ev, { deletedAt: now })] });
+  const B0 = baseData({ events: [ev] });
+  const atB = M.mergeData(B0, A);
+  assert.equal(atB.data.events.length, 0);
+  assert.equal(atB.data.trash.length, 1);
+  assert.equal(atB.data.trash[0].id, 'x');
+  // B 在回收站点恢复：事件放回 events、回收站清空、写 restoredIds（deletedIds 旧 tombstone 保留）
+  const B1 = JSON.parse(JSON.stringify(atB.data));
+  const restored = B1.trash[0]; delete restored.deletedAt; restored.updatedAt = new Date(now + 5000).toISOString();
+  B1.trash = []; B1.events = [restored]; B1.restoredIds = [{ id: 'x', restoredAt: now + 5000 }];
+  // 服务端（持有 A 的状态 + tombstone）合并 B 的恢复
+  const atServer = M.mergeData(A, B1);
+  assert.deepEqual(atServer.data.events.map((e) => e.id), ['x']);
+  assert.equal(atServer.data.trash.length, 0);
+  assert.ok(atServer.data.deletedIds.some((d) => d.id === 'x'));
+  assert.deepEqual(atServer.data.restoredIds, [{ id: 'x', restoredAt: now + 5000 }]);
+  // A 拉取服务端快照：事件恢复、回收站清空
+  const atA = M.mergeData(A, atServer.data);
+  assert.deepEqual(atA.data.events.map((e) => e.id), ['x']);
+  assert.equal(atA.data.trash.length, 0);
+});
+
+test('恢复后再删除：新的 deletedAt > restoredAt → 事件再次隐藏（不会因为 restoredIds 残留而复活）', () => {
+  const L = baseData({ deletedIds: [{ id: 'x', deletedAt: 10000 }], restoredIds: [{ id: 'x', restoredAt: 1000 }], events: [{ id: 'x', updatedAt: 9000 }] });
+  const r = M.mergeData(L, baseData({}));
+  assert.equal(r.data.events.length, 0);
+  assert.ok(r.data.restoredIds.some((x) => x.id === 'x'));
+});
+
+test('彻底删除跨端：另一端回收站里的同一条在 tombstone 被推新后一并剔除', () => {
+  const A = baseData({ deletedIds: [{ id: 'x', deletedAt: 6000 }], trash: [] });   // A 在回收站里点了彻底删除
+  const B = baseData({ deletedIds: [{ id: 'x', deletedAt: 1000 }], trash: [{ id: 'x', client: '甲', deletedAt: 1000 }] });
+  const r = M.mergeData(B, A);
+  assert.equal(r.data.trash.length, 0);
+  assert.equal(r.data.deletedIds[0].deletedAt, 6000);
+});
+
+test('旧版快照没有 trash/restoredIds 字段：向后兼容，本地回收站保留', () => {
+  const A = baseData({ deletedIds: [{ id: 'x', deletedAt: 100 }], trash: [{ id: 'x', client: '甲', deletedAt: 100 }] });
+  const legacy = { events: [], categories: [], clients: [], projects: [], deletedIds: [], theme: '' };
+  const r = M.mergeData(A, legacy);
+  assert.equal(r.data.trash.length, 1);
+  assert.equal(r.data.restoredIds.length, 0);
+});

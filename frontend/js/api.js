@@ -31,6 +31,8 @@
       clients: readJson('wb_dangqi_clients', []),
       projects: readJson('wb_dangqi_projects', []),
       deletedIds: readJson('wb_dangqi_deleted_ids', []),
+      trash: readJson('wb_dangqi_trash', []),
+      restoredIds: readJson('wb_dangqi_restored_ids', []),
       cfgMeta: readJson('wb_dangqi_cfg_lww', null),
       theme: (function () { try { return localStorage.getItem('wb_dangqi_theme') || ''; } catch (e) { return ''; } })(),
       themeV: 2,
@@ -44,6 +46,8 @@
       localStorage.setItem('wb_dangqi_clients', JSON.stringify(d.clients || []));
       localStorage.setItem('wb_dangqi_projects', JSON.stringify(d.projects || []));
       localStorage.setItem('wb_dangqi_deleted_ids', JSON.stringify(d.deletedIds || []));
+      localStorage.setItem('wb_dangqi_trash', JSON.stringify(d.trash || []));
+      localStorage.setItem('wb_dangqi_restored_ids', JSON.stringify(d.restoredIds || []));
       if (d.cfgMeta) localStorage.setItem('wb_dangqi_cfg_lww', JSON.stringify(d.cfgMeta));
     } catch (e) {}
     var rt = M.remoteTheme(d);
@@ -116,6 +120,21 @@
     console.log('[cloud]', msg);
   }
 
+  // 镜像是否「延迟」：服务端返回 delayed，或客户端按 pendingSince/alertAfterMs 现算（轮询间隙里阈值一过就能变色）
+  function isMirrorDelayed(m) {
+    if (!m || !m.pending || !m.enabled) return false;
+    if (m.delayed) return true;
+    var limit = Number(m.alertAfterMs) || 0;
+    var since = Number(m.pendingSince) || 0;
+    return !!(limit > 0 && since > 0 && (Date.now() - since) >= limit);
+  }
+  function mirrorDelayMinutes(m) {
+    var limit = Number(m && m.alertAfterMs) || 0;
+    var since = Number(m && m.pendingSince) || 0;
+    var ms = since > 0 ? Math.max(Date.now() - since, limit) : limit;
+    return Math.max(1, Math.round(ms / 60000));
+  }
+
   function updateCloudUI() {
     var cloud = window.__dangqi_cloud; if (!cloud) return;
     var st = cloud.store;
@@ -129,16 +148,31 @@
     var backupBanner = document.getElementById('backup-banner');
     var mirrorInfo = document.getElementById('cloud-mirror-info');
     var retryBtn = document.getElementById('cloud-retry-mirror');
+    var m = st._mirror;
+    var delayed = isMirrorDelayed(m);
 
     if (statusEl) {
       if (st.mode === 'local') { statusEl.textContent = '单机'; statusEl.setAttribute('data-type', 'idle'); }
       else if (st.user) {
         var dt = statusEl.getAttribute('data-type');
         if (dt === 'syncing') { statusEl.textContent = '同步中…'; }
-        else if (dt === 'error') { statusEl.textContent = '同步失败'; }
-        else if (st._mirror && st._mirror.pending) { statusEl.textContent = '镜像待同步'; statusEl.setAttribute('data-type', 'idle'); }
+        else if (dt === 'error' && !delayed) { statusEl.textContent = '同步失败'; }
+        else if (delayed) { statusEl.textContent = '镜像延迟'; statusEl.setAttribute('data-type', 'error'); }
+        else if (m && m.pending) { statusEl.textContent = '镜像待同步'; statusEl.setAttribute('data-type', 'idle'); }
         else { statusEl.textContent = '已同步'; statusEl.setAttribute('data-type', 'ok'); }
       } else { statusEl.textContent = '未登录'; statusEl.setAttribute('data-type', 'error'); }
+    }
+    // 延迟告警 toast：同一轮 pending 只弹一次；同步恢复后复位
+    if (delayed) {
+      var ep = String(m.pendingSince || '1');
+      if (st._mirrorAlerted !== ep) {
+        st._mirrorAlerted = ep;
+        if (typeof window.showToast === 'function') {
+          window.showToast('Supabase 镜像已延迟超过 ' + mirrorDelayMinutes(m) + ' 分钟未同步（数据已存本服务器），可在「存储与同步」里点「重试镜像」', 'error');
+        }
+      }
+    } else if (!m || !m.pending) {
+      st._mirrorAlerted = null;
     }
     if (modeText) modeText.textContent = st.mode === 'local' ? '单机模式（仅本机浏览器）' : '云端模式（自建服务器）';
     if (modeToggle) modeToggle.textContent = st.mode === 'local' ? '切换为云端' : '切换为单机';
@@ -148,9 +182,9 @@
       else { authDiv.style.display = 'block'; loggedDiv.style.display = 'none'; }
     }
     if (mirrorInfo) {
-      var m = st._mirror;
       if (st.mode === 'cloud' && st.user && m) {
         if (!m.enabled) mirrorInfo.textContent = 'Supabase 镜像：服务器未配置（数据已保存在本服务器）';
+        else if (delayed) mirrorInfo.textContent = 'Supabase 镜像：已延迟 ' + mirrorDelayMinutes(m) + ' 分钟未同步' + (m.lastError ? '（上次失败：' + m.lastError + '）' : '') + ' · 数据已存本服务器，正在自动重试';
         else if (m.pending) mirrorInfo.textContent = 'Supabase 镜像：待同步' + (m.lastError ? '（上次失败：' + m.lastError + '）' : '（稍后自动重试）') + ' · 数据已存本服务器';
         else mirrorInfo.textContent = 'Supabase 镜像：已同步';
       } else mirrorInfo.textContent = '';
@@ -168,6 +202,8 @@
       session: null,
       _pushTimer: null,
       _mirror: null,
+      _mirrorAlerted: null,
+      _netRetry: null,
       _pushing: false,
       _pushAgain: false,
 
@@ -210,6 +246,7 @@
             var after = JSON.stringify(M.normalizeData(localData()));
             if (before !== after && window.__dangqi_cloud.hooks && window.__dangqi_cloud.hooks.onPull) window.__dangqi_cloud.hooks.onPull();
           }
+          if (this._netRetry) { clearTimeout(this._netRetry); this._netRetry = null; }
           var pend = !!(j.mirror && j.mirror.pending);
           notifyCloud(pend ? '已存本服务器（Supabase 镜像待同步）' : '已同步', 'ok');
           updateCloudUI();
@@ -217,6 +254,13 @@
         } catch (e) {
           console.error('[cloud] 上传异常', e);
           notifyCloud('同步失败：' + fmtAuthErr(e), 'error');
+          // 离线/服务器不可达：10 秒后自动重试；恢复网络时 online 事件也会立刻重推（PWA 离线壳配合）
+          if (!this._netRetry) {
+            this._netRetry = setTimeout(function () {
+              self._netRetry = null;
+              if (self.mode === 'cloud' && self.user) self.pushToCloud();
+            }, 10000);
+          }
         } finally {
           this._pushing = false;
           if (this._pushAgain) { this._pushAgain = false; this.schedulePush(); }
@@ -322,4 +366,10 @@
   // 弹窗里的「重试镜像」按钮（app.js 的 bind 不管它，由这里直接绑定）
   var rb = document.getElementById('cloud-retry-mirror');
   if (rb) rb.onclick = function () { window.__dangqi_cloud.retryMirror(); };
+
+  // 网络恢复（从离线变在线）→ 立刻把本地积压的改动推上去
+  window.addEventListener('online', function () {
+    var c = window.__dangqi_cloud;
+    if (c && c.store && c.store.mode === 'cloud' && c.store.user) c.store.pushToCloud();
+  });
 })();

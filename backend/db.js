@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS mirror(
   last_error TEXT,
   last_attempt_at INTEGER,
   last_synced_at INTEGER,
-  next_attempt_at INTEGER NOT NULL DEFAULT 0
+  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+  pending_since INTEGER
 );
 `;
 
@@ -44,6 +45,9 @@ function openDb(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   db.exec(SCHEMA);
+  // 兼容旧库：mirror 表补 pending_since 列（镜像待同步起始时间，用于延迟告警）
+  const cols = db.prepare('PRAGMA table_info(mirror)').all().map((c) => c.name);
+  if (cols.indexOf('pending_since') < 0) db.exec('ALTER TABLE mirror ADD COLUMN pending_since INTEGER');
   return db;
 }
 

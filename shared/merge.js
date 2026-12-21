@@ -119,9 +119,34 @@
     return Object.keys(map).map(function (k) { return map[k]; });
   }
 
+  // 恢复记录：从回收站恢复时写入 {id, restoredAt}；restoredAt >= deletedAt 即覆盖对应 tombstone
+  function normalizeRestored(arr) {
+    var map = Object.create(null);
+    asArr(arr).forEach(function (d) {
+      var id = (d && typeof d === 'object') ? d.id : d;
+      if (!id) return;
+      id = String(id);
+      var ts = (d && typeof d === 'object') ? (Number(d.restoredAt) || 0) : 0;
+      if (!map[id] || ts > map[id].restoredAt) map[id] = { id: id, restoredAt: ts };
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+
+  // 回收站条目：{...event, deletedAt}，按 id 去重（deletedAt 取最大）
+  function normalizeTrash(arr) {
+    var map = Object.create(null);
+    asArr(arr).forEach(function (t) {
+      if (!t || typeof t !== 'object' || t.id == null || t.id === '') return;
+      var id = String(t.id);
+      var ts = Number(t.deletedAt) || 0;
+      if (!map[id] || ts > (Number(map[id].deletedAt) || 0)) map[id] = t;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+
   function emptyData() {
     return {
-      events: [], categories: [], clients: [], projects: [], deletedIds: [],
+      events: [], categories: [], clients: [], projects: [], deletedIds: [], trash: [], restoredIds: [],
       cfgMeta: normalizeCfgMeta(null), theme: '', themeV: 2,
     };
   }
@@ -134,6 +159,8 @@
     out.clients = asArr(d.clients).filter(function (x) { return typeof x === 'string' && x; });
     out.projects = asArr(d.projects).filter(function (x) { return typeof x === 'string' && x; });
     out.deletedIds = normalizeDeleted(d.deletedIds);
+    out.trash = normalizeTrash(d.trash);
+    out.restoredIds = normalizeRestored(d.restoredIds);
     out.cfgMeta = normalizeCfgMeta(d.cfgMeta);
     out.theme = (typeof d.theme === 'string') ? d.theme : '';
     out.themeV = 2;
@@ -161,9 +188,41 @@
     L.deletedIds.concat(R.deletedIds).forEach(function (d) {
       if (!delMap[d.id] || d.deletedAt > delMap[d.id].deletedAt) delMap[d.id] = d;
     });
+    // --- 回收站恢复记录并集：restoredAt >= deletedAt 时覆盖 tombstone（事件复活） ---
+    var resMap = Object.create(null);
+    L.restoredIds.concat(R.restoredIds).forEach(function (d) {
+      if (!resMap[d.id] || d.restoredAt > resMap[d.id].restoredAt) resMap[d.id] = d;
+    });
+    function isDeleted(id) {
+      var d = delMap[id];
+      if (!d) return false;
+      var r = resMap[id];
+      return !(r && r.restoredAt >= d.deletedAt);   // 恢复时间不早于删除时间 → 不再算删除
+    }
     out.events = [];
-    order.forEach(function (id) { if (!delMap[id] && map[id]) out.events.push(map[id]); });
+    order.forEach(function (id) { if (!isDeleted(id) && map[id]) out.events.push(map[id]); });
+    // deletedIds 保留全部 tombstone（含已被恢复覆盖的），这样「恢复后再删除」能写更新的 deletedAt 重新生效
     out.deletedIds = Object.keys(delMap).map(function (id) { return delMap[id]; });
+    out.restoredIds = Object.keys(resMap).map(function (id) { return resMap[id]; });
+
+    // --- 回收站跨端同步：按 id 并集（deletedAt 取最大），剔除已恢复 / 已在另一端「彻底删除」的条目 ---
+    var trashMap = Object.create(null), trashOrder = [];
+    function addTrash(t) {
+      var id = String(t.id);
+      if (!(id in trashMap)) trashOrder.push(id);
+      var cur = trashMap[id];
+      if (!cur || (Number(t.deletedAt) || 0) > (Number(cur.deletedAt) || 0)) trashMap[id] = t;
+    }
+    L.trash.forEach(addTrash); R.trash.forEach(addTrash);
+    out.trash = [];
+    trashOrder.forEach(function (id) {
+      var t = trashMap[id], d = delMap[id], r = resMap[id];
+      if (!d) return;                                       // 没有删除记录的孤儿条目不进回收站
+      var dDel = Number(d.deletedAt) || 0, tDel = Number(t.deletedAt) || 0;
+      if (dDel - tDel > 1500) return;                       // tombstone 时间被更新过 = 另一端已「彻底删除」
+      if (r && r.restoredAt >= dDel) return;                // 已恢复
+      out.trash.push(t);
+    });
 
     // --- 配置类 LWW ---
     CFG_KEYS.forEach(function (key) {
@@ -195,6 +254,8 @@
     migrateEvent: migrateEvent,
     remoteTheme: remoteTheme,
     normalizeCfgMeta: normalizeCfgMeta,
+    normalizeRestored: normalizeRestored,
+    normalizeTrash: normalizeTrash,
     normalizeData: normalizeData,
     emptyData: emptyData,
     mergeCfgType: mergeCfgType,

@@ -19,6 +19,7 @@ const path = require('node:path');
 const DQMerge = require('../shared/merge.js');
 const { hashPassword, verifyPassword, newToken, sha256, newUserId } = require('./auth.js');
 const { Mirror } = require('./mirror.js');
+const { BackupScheduler } = require('./backup.js');
 
 const MAX_BODY = 2 * 1024 * 1024;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -43,6 +44,7 @@ function createApp(options) {
   const config = options.config;
   const logger = options.logger || console;
   const mirror = options.mirror || new Mirror({ db, config, fetchImpl: options.fetchImpl, logger });
+  const backup = options.backup || new BackupScheduler({ db, dbPath: config.dbPath, config, logger });
   const staticDir = options.staticDir != null ? options.staticDir : config.staticDir;
   const staticRoot = staticDir ? path.resolve(staticDir) : '';
 
@@ -196,7 +198,8 @@ function createApp(options) {
       db.exec('BEGIN IMMEDIATE');
       try {
         db.prepare('UPDATE snapshots SET revision=?, updated_at=?, data=? WHERE user_id=?').run(revision, updatedAt, JSON.stringify(merged.data), userId);
-        db.prepare('UPDATE mirror SET revision=?, next_attempt_at=0 WHERE user_id=?').run(revision, userId);
+        // pending_since：首次进入待同步时记下时间（已有 pending 则保留最早时间），用于「镜像延迟告警」
+        db.prepare('UPDATE mirror SET revision=?, next_attempt_at=0, pending_since=COALESCE(pending_since, ?) WHERE user_id=?').run(revision, updatedAt, userId);
         db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); throw e; }
       mirror.kick();
@@ -242,10 +245,12 @@ function createApp(options) {
       return;
     }
     const ext = path.extname(file).toLowerCase();
+    // index.html 与 sw.js 不缓存（保证 PWA 壳能及时更新），其余静态资源短缓存
+    const noCache = ext === '.html' || path.basename(file) === 'sw.js';
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Content-Length': stat.size,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+      'Cache-Control': noCache ? 'no-cache' : 'public, max-age=300',
       'X-Content-Type-Options': 'nosniff',
     });
     if (req.method === 'HEAD') { res.end(); return; }
@@ -268,7 +273,7 @@ function createApp(options) {
       if (pathname === '/api/healthz' && method === 'GET') {
         let dbOk = false;
         try { db.prepare('SELECT 1 AS x').get(); dbOk = true; } catch (e) { dbOk = false; }
-        return send(res, 200, { ok: dbOk, service: 'dangqi-server', time: Date.now(), mirror: { enabled: !!mirror.cfg.enabled, configured: !!mirror.cfg.enabled } });
+        return send(res, 200, { ok: dbOk, service: 'dangqi-server', time: Date.now(), mirror: { enabled: !!mirror.cfg.enabled, configured: !!mirror.cfg.enabled, alertAfterMs: mirror.alertAfterMs }, backup: backup.status() });
       }
       if (pathname === '/api/auth/register' && method === 'POST') return await handleRegister(req, res);
       if (pathname === '/api/auth/login' && method === 'POST') return await handleLogin(req, res);
@@ -304,8 +309,9 @@ function createApp(options) {
   return {
     handler,
     mirror,
+    backup,
     db,
-    close() { mirror.stop(); },
+    close() { mirror.stop(); backup.stop(); },
     // 供测试/脚本直接调用
     _internals: { getSession, snapshotResponse },
   };

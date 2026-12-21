@@ -351,6 +351,8 @@ async function scenarioServerSync(browser) {
   await sleep(500);
   const srv2 = await srvC.get('/api/snapshot');
   check(srv2.data.snapshot.data.events.map(e => e.id).sort().join(',') === 'loc,rem', 'B 端推送后服务端合并为 loc+rem（两端数据都在）', srv2.data.snapshot.data.events.map(e => e.id).join(','));
+  // B 的 rem 是直接写 localStorage 模拟的，刷新一次界面让月历画出来（后面要在 B 的界面上点开这一天删除它）
+  await B.evaluate(() => window.__dangqi_cloud.hooks.onPull()); await sleep(400);
 
   // 设备 A 点「立即同步」→ 拉到 B 的新增档期并刷新界面
   await A.evaluate(() => document.querySelector('#cloud-close').click()); await sleep(200);
@@ -361,6 +363,51 @@ async function scenarioServerSync(browser) {
     return { ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), tag: cell ? (cell.querySelector('.cust-tag') || {}).textContent : null, status: document.getElementById('cloud-status').textContent };
   }, remoteDate);
   check(aAfter.ids.includes('rem') && aAfter.tag === '远端', 'A 端「立即同步」后拿到 B 的档期并刷新界面（角标显示「远端」）', JSON.stringify(aAfter));
+
+  // --- 回收站跨端：B 删除 rem → A 同步后在自己回收站看到 → A 恢复 → 两端都恢复 ---
+  await A.evaluate(() => document.querySelector('#cloud-close').click()); await sleep(200);
+  await B.evaluate(() => document.querySelector('#cloud-close').click()); await sleep(200);
+  await B.click(`.cell[data-date="${remoteDate}"]:not(.other)`); await sleep(400);
+  await B.evaluate(() => document.querySelector('#drawer-body [data-del="rem"]').click()); await sleep(300);
+  await B.click('#confirm-ok'); await sleep(450);
+  const bTrashed = await B.evaluate(() => ({ ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), trash: JSON.parse(localStorage.getItem('wb_dangqi_trash') || '[]').map(t => t.id) }));
+  check(!bTrashed.ids.includes('rem') && bTrashed.trash.includes('rem'), '设备 B 删除档期 rem → 进入 B 的回收站（tombstone + trash）', JSON.stringify(bTrashed));
+  await B.evaluate(() => window.__dangqi_cloud.syncNow()); await sleep(500);
+  const srvTrash = await srvC.get('/api/snapshot');
+  check(srvTrash.data.snapshot.data.trash.some(t => t.id === 'rem') && srvTrash.data.snapshot.data.events.map(e => e.id).join(',') === 'loc', '服务端收到回收站条目（trash 含 rem，events 仅剩 loc）', 'events=' + srvTrash.data.snapshot.data.events.map(e => e.id).join(','));
+
+  await A.evaluate(() => window.__dangqi_cloud.syncNow()); await sleep(700);
+  const aTrashView = await A.evaluate(() => ({ ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), trash: JSON.parse(localStorage.getItem('wb_dangqi_trash') || '[]').map(t => t.id), badge: document.getElementById('trash-badge').textContent }));
+  check(!aTrashView.ids.includes('rem') && aTrashView.trash.includes('rem') && aTrashView.badge === '1', '设备 A 同步后：rem 从月历消失并出现在 A 的回收站（跨端回收站，角标 1）', JSON.stringify(aTrashView));
+  await A.click('#btn-trash'); await sleep(300);
+  const trashList = await A.evaluate(() => document.getElementById('trash-list').textContent);
+  check(/远端客户/.test(trashList) && /远端单/.test(trashList), 'A 的回收站弹窗列出 B 删除的档期（远端客户 · 远端单）', trashList.replace(/\s+/g, ' ').slice(0, 60));
+  await A.evaluate(() => document.querySelector('#trash-list [data-restore="rem"]').click()); await sleep(450);
+  await A.evaluate(() => document.querySelector('#trash-close').click()); await sleep(200);
+  const aRestored = await A.evaluate(() => ({ ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), trash: JSON.parse(localStorage.getItem('wb_dangqi_trash') || '[]').map(t => t.id), restored: JSON.parse(localStorage.getItem('wb_dangqi_restored_ids') || '[]').map(x => x.id) }));
+  check(aRestored.ids.includes('rem') && aRestored.trash.length === 0 && aRestored.restored.includes('rem'), 'A 在回收站点「恢复」→ 档期回到月历，写 restoredIds 覆盖 tombstone', JSON.stringify(aRestored));
+  await A.evaluate(() => window.__dangqi_cloud.syncNow()); await sleep(600);
+  const srvRestored = await srvC.get('/api/snapshot');
+  const srd = srvRestored.data.snapshot.data;
+  check(srd.events.map(e => e.id).sort().join(',') === 'loc,rem' && srd.trash.length === 0 && srd.restoredIds.some(x => x.id === 'rem'), '服务端合并恢复：events=loc,rem、trash 空、restoredIds 记 rem', JSON.stringify({ ids: srd.events.map(e => e.id), trash: srd.trash.length, restored: srd.restoredIds.map(x => x.id) }));
+  await B.evaluate(() => window.__dangqi_cloud.syncNow()); await sleep(700);
+  const bAfter = await B.evaluate(() => ({ ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), trash: JSON.parse(localStorage.getItem('wb_dangqi_trash') || '[]').map(t => t.id) }));
+  check(bAfter.ids.includes('rem') && bAfter.trash.length === 0, '设备 B 同步后：rem 复活回到月历、回收站清空（恢复跨端生效）', JSON.stringify(bAfter));
+  await A.click('#btn-cloud'); await sleep(250);
+
+  // --- 镜像延迟告警（前端）：把 _mirror 模拟成已 pending 10 分钟（超过 5 分钟阈值）→ 徽标红字「镜像延迟」+ 弹窗文案 + 一次 toast ---
+  const delayedUi = await A.evaluate(() => {
+    const c = window.__dangqi_cloud, s = c.store;
+    const m = Object.assign({}, s._mirror || {}, { enabled: true, pending: true, alertAfterMs: 5 * 60 * 1000, pendingSince: Date.now() - 10 * 60 * 1000, lastError: 'HTTP 500 simulated', attempts: 3 });
+    delete m.delayed;
+    s._mirror = m;
+    c.updateCloudUI();
+    const el = document.getElementById('cloud-status');
+    return { text: el.textContent, type: el.getAttribute('data-type'), info: document.getElementById('cloud-mirror-info').textContent, retry: getComputedStyle(document.getElementById('cloud-retry-mirror')).display, toast: Array.from(document.querySelectorAll('#toast-root .toast')).map(e => e.textContent.trim()).join(' | ') };
+  });
+  check(delayedUi.text === '镜像延迟' && delayedUi.type === 'error', '镜像延迟告警：pending 超阈值 → 顶部徽标红字「镜像延迟」', JSON.stringify({ text: delayedUi.text, type: delayedUi.type }));
+  check(/已延迟 \d+ 分钟/.test(delayedUi.info) && /HTTP 500/.test(delayedUi.info) && delayedUi.retry !== 'none', '弹窗提示「已延迟 N 分钟（上次失败原因）」并显示重试镜像按钮', delayedUi.info);
+  check(/镜像已延迟超过/.test(delayedUi.toast), '延迟告警弹出一次 toast', delayedUi.toast.slice(0, 60));
 
   // 退出登录
   await A.evaluate(() => document.querySelector('#cloud-logout').click()); await sleep(500);

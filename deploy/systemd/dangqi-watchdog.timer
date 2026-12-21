@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Dangqi API health watchdog every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Unit=dangqi-watchdog.service
+
+[Install]
+WantedBy=timers.target

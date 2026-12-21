@@ -674,3 +674,27 @@
      这是与双击缩放完全独立的一套机制（viewport/touch-action 都管不到），只能靠字号兜底。
      #clear-input 此前没有任何样式规则、走 UA 默认 13.33px，正属此列 —— 统一抬到 --fs-lg(17px)。 */
   input,select,textarea{font-size:var(--fs-lg);font-family:inherit;}
+
+  /* ============ PWA 安装引导条 / 更新提示条 ============ */
+  .pwa-banner{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:240;display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 24px));background:var(--card);border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border));border-radius:var(--r-md);box-shadow:var(--shadow);padding:10px 12px 10px 14px;}
+  .pwa-banner[hidden]{display:none;}
+  .pwa-txt{display:flex;flex-direction:column;gap:2px;min-width:0;}
+  .pwa-txt b{font-size:var(--fs-base);color:var(--txt);white-space:nowrap;}
+  .pwa-txt span{font-size:var(--fs-sm);color:var(--txt2);}
+  .pwa-acts{display:flex;gap:8px;flex:none;}
+  .pwa-primary,.pwa-ghost{height:36px;padding:0 12px;border-radius:var(--r-xs);font-size:var(--fs-md);font-weight:var(--fw-bold);cursor:pointer;white-space:nowrap;}
+  .pwa-primary{background:var(--accent);color:var(--on-accent);border:none;}
+  .pwa-ghost{background:var(--card2);color:var(--txt2);border:1px solid var(--border2);font-weight:var(--fw-medium);}
+  .pwa-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;}
+  .pwa-steps li{display:flex;gap:10px;align-items:flex-start;font-size:var(--fs-base);color:var(--txt);line-height:1.55;}
+  .pwa-step-n{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-size:var(--fs-sm);font-weight:var(--fw-bold);display:inline-flex;align-items:center;justify-content:center;margin-top:1px;}
+  .pwa-ico{width:16px;height:16px;vertical-align:-2px;margin-left:4px;color:var(--accent-text);}
+  .update-bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:260;display:flex;align-items:center;gap:10px;background:var(--card2);color:var(--txt);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));border-radius:var(--r-pill);box-shadow:var(--shadow);padding:8px 10px 8px 16px;font-size:var(--fs-md);}
+  .update-bar[hidden]{display:none;}
+  .update-bar .ub-btn{height:32px;padding:0 12px;border-radius:var(--r-pill);border:none;background:var(--accent);color:var(--on-accent);font-size:var(--fs-sm);font-weight:var(--fw-bold);cursor:pointer;}
+  .update-bar .ub-close{width:28px;height:28px;border-radius:50%;border:none;background:transparent;color:var(--txt2);font-size:var(--fs-lg);line-height:1;cursor:pointer;}
+  body.update-showing .pwa-banner{display:none !important;}
+  @media(max-width:768px){
+    .pwa-banner,.update-bar{bottom:calc(74px + env(safe-area-inset-bottom));}
+    .pwa-banner{left:12px;right:12px;transform:none;max-width:none;}
+  }

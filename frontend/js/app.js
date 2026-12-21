@@ -13,8 +13,10 @@
   var cfgMeta={categories:{added:{},deleted:{}},clients:{added:{},deleted:{}},projects:{added:{},deleted:{}}};
   var events=[];
   var TRASH_KEY='wb_dangqi_trash', DELETED_KEY='wb_dangqi_deleted_ids';
-  var trash=[];        // 软删除待恢复：[{...event, deletedAt}]
+  var trash=[];        // 软删除待恢复：[{...event, deletedAt}]（随快照跨端同步）
   var deletedIds=[];   // 永久删除 tombstone（{id, deletedAt}），用于云端跨端同步
+  var RESTORED_KEY='wb_dangqi_restored_ids';
+  var restoredIds=[];  // 从回收站恢复的记录（{id, restoredAt}）：restoredAt >= deletedAt 时覆盖 tombstone，跨端生效
   var TRASH_TTL=30*24*60*60*1000; // 回收站保留 30 天
   var categories=['拍摄','商演','会议','租赁'];
   var clientOptions=['温德姆','晨溪宴','吾悦星悦','直单客户'];
@@ -74,6 +76,7 @@
     }catch(e){}
     try{ var t=localStorage.getItem(TRASH_KEY); if(t){trash=JSON.parse(t); if(!Array.isArray(trash))trash=[];} }catch(e){}
     try{ var d=localStorage.getItem(DELETED_KEY); if(d){deletedIds=JSON.parse(d); if(!Array.isArray(deletedIds))deletedIds=[];} }catch(e){}
+    try{ var rr=localStorage.getItem(RESTORED_KEY); if(rr){restoredIds=JSON.parse(rr); if(!Array.isArray(restoredIds))restoredIds=[];} }catch(e){}
     try{
       var cm=JSON.parse(localStorage.getItem(CFG_META_KEY)||'null');
       if(cm&&typeof cm==='object'){
@@ -97,6 +100,7 @@
       localStorage.setItem(PJ_KEY,JSON.stringify(projectOptions));
       localStorage.setItem(TRASH_KEY,JSON.stringify(trash));
       localStorage.setItem(DELETED_KEY,JSON.stringify(deletedIds));
+      localStorage.setItem(RESTORED_KEY,JSON.stringify(restoredIds));
       localStorage.setItem(CFG_META_KEY,JSON.stringify(cfgMeta));
     }catch(err){
       // 隐私模式 / 配额耗尽：不再静默半写，也不让异常冒泡打断调用方（弹窗仍能正常收尾）
@@ -800,8 +804,11 @@
 
   // ---------- 删除 / 清空 确认 ----------
   var pendingDelete=null, pendingClear=false, pendingSaveCommit=null;
+  // 每次删除都写新的 deletedAt（已有旧 tombstone 也更新）：这样「恢复后再删除」的新时间戳 > restoredAt，删除重新生效
   function addDeletedId(id){
-    if(!deletedIds.some(function(d){return (d.id||d)===id;})) deletedIds.push({id:id, deletedAt:Date.now()});
+    var ts=Date.now(), found=false;
+    deletedIds.forEach(function(d){ if((d.id||d)===id){ d.id=id; d.deletedAt=ts; found=true; } });
+    if(!found) deletedIds.push({id:id, deletedAt:ts});
   }
   function moveToTrash(ev){
     var t=Object.assign({},ev); t.deletedAt=Date.now();
@@ -874,8 +881,12 @@
     save();closeClearFinal();closeDrawer();renderAll();updateTrashBadge();
     toast('已清空全部数据');
   }
-  function removeDeletedId(id){
-    deletedIds=deletedIds.filter(function(d){return (d.id||d)!==id;});
+  // 记录「恢复」时间戳（跨端同步用）：restoredAt >= deletedAt 即覆盖 tombstone；deletedIds 里的旧 tombstone 保留不动
+  function markRestored(id){
+    var ts=Date.now();
+    restoredIds=restoredIds.filter(function(x){return x.id!==id;});
+    restoredIds.push({id:id, restoredAt:ts});
+    return ts;
   }
   function updateTrashBadge(){
     var b=document.getElementById('trash-badge');
@@ -906,13 +917,18 @@
     if(idx<0) return;
     var t=trash[idx];
     var r=Object.assign({},t); delete r.deletedAt;
-    events.push(r); trash.splice(idx,1); removeDeletedId(id);
+    var ts=markRestored(id);
+    r.updatedAt=new Date(ts).toISOString();           // 让恢复后的事件比其它端旧副本更新
+    events.push(r); trash.splice(idx,1);
     save();renderAll();updateTrashBadge();renderTrash();
     toast('已恢复档期');
   }
   function purgeFromTrash(id){
-    trash=trash.filter(function(t){return t.id!==id;}); // 仅从回收站移除，deletedIds 保留（永久删除）
-    save();updateTrashBadge();renderTrash();
+    trash=trash.filter(function(t){return t.id!==id;});
+    // 彻底删除：把 tombstone 的 deletedAt 推到最新（> 任何 restoredAt），并确保事件不在册；其它端的回收站条目会被合并规则剔除
+    events=events.filter(function(e){return e.id!==id;});
+    addDeletedId(id);
+    save();renderAll();updateTrashBadge();renderTrash();
     toast('已彻底删除');
   }
 

@@ -24,6 +24,7 @@ class Mirror {
     this.intervalMs = opts.config.mirrorIntervalMs || 5000;
     this.fetch = opts.fetchImpl || ((...a) => globalThis.fetch(...a));
     this.logger = opts.logger || console;
+    this.alertAfterMs = Math.max(0, Number(opts.config.mirrorAlertMinutes || 5) * 60000);
     this._timer = null;
     this._running = false;
     this._again = false;
@@ -53,19 +54,36 @@ class Mirror {
 
   status(userId) {
     const enabled = !!this.cfg.enabled;
+    const alertAfterMs = this.alertAfterMs;
     const row = this.db.prepare('SELECT * FROM mirror WHERE user_id=?').get(userId);
     if (!row) {
-      return { enabled, configured: enabled, revision: 0, syncedRevision: 0, pending: false, attempts: 0, lastError: null, lastSyncedAt: null };
+      return { enabled, configured: enabled, revision: 0, syncedRevision: 0, pending: false, attempts: 0, lastError: null, lastSyncedAt: null, pendingSince: null, pendingMs: 0, alertAfterMs, delayed: false };
     }
+    const pending = row.revision > row.synced_revision;
+    let pendingSince = null;
+    if (pending) {
+      pendingSince = row.pending_since || null;
+      if (!pendingSince) {
+        // 旧库升级上来的 pending 行没有 pending_since：退回用快照最后写入时间估算
+        const snap = this.db.prepare('SELECT updated_at FROM snapshots WHERE user_id=?').get(userId);
+        pendingSince = (snap && snap.updated_at) || null;
+      }
+    }
+    const pendingMs = pending && pendingSince ? Math.max(0, Date.now() - pendingSince) : 0;
+    const delayed = !!(pending && enabled && pendingSince && pendingMs >= alertAfterMs);
     return {
       enabled,
       configured: enabled,
       revision: row.revision,
       syncedRevision: row.synced_revision,
-      pending: row.revision > row.synced_revision,
+      pending,
       attempts: row.attempts,
       lastError: row.last_error || null,
       lastSyncedAt: row.last_synced_at || null,
+      pendingSince,
+      pendingMs,
+      alertAfterMs,
+      delayed,
     };
   }
 
@@ -109,7 +127,7 @@ class Mirror {
         throw new Error('HTTP ' + res.status + ' ' + String(t).replace(/\s+/g, ' ').slice(0, 200));
       }
       this.db.prepare(
-        'UPDATE mirror SET synced_revision=?, attempts=0, last_error=NULL, last_attempt_at=?, last_synced_at=?, next_attempt_at=0 WHERE user_id=?'
+        'UPDATE mirror SET synced_revision=?, attempts=0, last_error=NULL, last_attempt_at=?, last_synced_at=?, next_attempt_at=0, pending_since=NULL WHERE user_id=?'
       ).run(targetRev, now, now, userId);
       this.logger.log('[mirror] 已同步 userId=' + userId + ' revision=' + targetRev + ' → ' + this.cfg.bucket + '/' + mirrorObjectPath(this.cfg, userId));
       return true;

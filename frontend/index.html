@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>档期记录工作台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23A86B1F'/%3E%3Crect x='7' y='9' width='18' height='16' rx='2.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M7 14.5h18' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M12 6.5v4M20 6.5v4' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='20' r='1.8' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#a6631c">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="档期">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="css/app.css">
 
 <script>
@@ -413,8 +420,36 @@
   </div>
 </div>
 
+<!-- PWA 安装引导条（Chrome/Edge/Android 走系统安装提示；iOS Safari 弹出「添加到主屏幕」步骤） -->
+<div class="pwa-banner" id="pwa-install" hidden role="region" aria-label="安装应用">
+  <div class="pwa-txt"><b id="pwa-install-title">安装到桌面</b><span id="pwa-install-desc">离线也能用，像 App 一样打开</span></div>
+  <div class="pwa-acts"><button class="pwa-primary" id="pwa-install-btn" type="button">安装</button><button class="pwa-ghost" id="pwa-install-later" type="button">以后再说</button></div>
+</div>
+<!-- iOS 安装步骤弹窗 -->
+<div class="modal-mask" id="pwa-ios-mask">
+  <div class="modal" style="max-width:400px;">
+    <div class="mh"><span>安装到主屏幕</span><button class="close" id="pwa-ios-close" type="button">×</button></div>
+    <div class="mb">
+      <ol class="pwa-steps">
+        <li><span class="pwa-step-n">1</span><div>点 Safari 底部（或顶部）工具栏的 <b>「分享」</b> 按钮<svg class="pwa-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 21h14"/></svg></div></li>
+        <li><span class="pwa-step-n">2</span><div>在弹出菜单里向下滑，点 <b>「添加到主屏幕」</b></div></li>
+        <li><span class="pwa-step-n">3</span><div>点右上角 <b>「添加」</b>，之后从桌面图标打开即可全屏使用、离线也能录单</div></li>
+      </ol>
+      <div class="field" style="margin-top:14px;"><button class="btn primary" id="pwa-ios-ok" type="button" style="width:100%;">知道了</button></div>
+      <p style="font-size:var(--fs-sm);color:var(--txt2);margin:8px 0 0;text-align:center;">微信/QQ 内置浏览器请先点右上角「…」→「在 Safari 中打开」</p>
+    </div>
+  </div>
+</div>
+<!-- 新版本更新提示条 -->
+<div class="update-bar" id="update-bar" hidden role="status" aria-live="polite">
+  <span class="ub-txt">发现新版本，刷新后生效</span>
+  <button class="ub-btn" id="update-now" type="button">立即刷新</button>
+  <button class="ub-close" id="update-later" type="button" aria-label="稍后提醒">×</button>
+</div>
+
 <script src="js/merge.js"></script>
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>
+<script src="js/pwa.js"></script>
 </body>
 </html>

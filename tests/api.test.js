@@ -166,6 +166,28 @@ test('导出 JSON 与旧版导入格式兼容', async () => {
   assert.deepEqual(r.data.categories, ['拍摄']);
 });
 
+test('回收站与恢复记录随快照持久化并跨端返回（trash / restoredIds）', async () => {
+  const c = S.client();
+  await c.post('/api/auth/register', { email: 'trash@example.com', password: 'secret1' });
+  // 删除进回收站：deletedIds + trash 一起推
+  const p1 = await c.put('/api/snapshot', { schemaVersion: 1, data: { deletedIds: [{ id: 'x', deletedAt: 100 }], trash: [{ id: 'x', client: '甲客户', project: '旧单', date: '2026-12-01', amount: 500, deletedAt: 100 }] } });
+  assert.equal(p1.data.snapshot.data.trash.length, 1);
+  assert.equal(p1.data.snapshot.data.trash[0].client, '甲客户');
+  const g1 = await c.get('/api/snapshot');
+  assert.equal(g1.data.snapshot.data.trash.length, 1);
+  // 另一端恢复：events 放回 x、trash 清空、restoredIds 写恢复时间（tombstone 保留）
+  const p2 = await c.put('/api/snapshot', { schemaVersion: 1, data: { events: [ev('x', { updatedAt: 500, client: '甲客户' })], trash: [], restoredIds: [{ id: 'x', restoredAt: 500 }] } });
+  const d2 = p2.data.snapshot.data;
+  assert.deepEqual(d2.events.map((e) => e.id), ['x']);
+  assert.equal(d2.trash.length, 0);
+  assert.deepEqual(d2.restoredIds, [{ id: 'x', restoredAt: 500 }]);
+  assert.ok(d2.deletedIds.some((d) => d.id === 'x'), '旧 tombstone 保留，供以后再次删除时推新');
+  // 旧端再推回「x 在回收站里」的旧状态 → 不会把已恢复的 x 重新删掉
+  const p3 = await c.put('/api/snapshot', { schemaVersion: 1, data: { deletedIds: [{ id: 'x', deletedAt: 100 }], trash: [{ id: 'x', client: '甲客户', deletedAt: 100 }] } });
+  assert.deepEqual(p3.data.snapshot.data.events.map((e) => e.id), ['x']);
+  assert.equal(p3.data.snapshot.data.trash.length, 0);
+});
+
 test('sync/status：未配置 Supabase 时 enabled=false，写入后 pending=true 且不报错', async () => {
   const c = S.client();
   await c.post('/api/auth/register', { email: 'st@example.com', password: 'secret1' });

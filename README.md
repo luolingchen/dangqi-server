@@ -45,6 +45,10 @@ Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, upda
 - 主库保存**不依赖** Supabase：Supabase 未配置/不可达时只在界面提示「镜像待同步」，主库照常可用；`/api/sync/status` 可查进度与上次错误。
 - 如何确认镜像完成：镜像成功后后端日志打印 `[mirror] 已同步 userId=… revision=N → dangqi-data/users/<uid>/data.json`；前端在 `pending` 期间每 2 秒轮询 `/api/sync/status`，成功后顶部徽标与弹窗自动从「镜像待同步」翻成「已同步」（失败重试期间放宽到 5 秒）。
 - 自启动/自动重启：Docker Compose 的 `api`、`caddy` 均配置 `restart: unless-stopped`（进程崩溃/容器退出自动拉起，Docker 服务随系统自启）；裸机 systemd 单元为 `Restart=always` + `WantedBy=multi-user.target`。
+- **进程卡死自愈**：`restart` 管不到「进程活着但接口卡死」。Docker 部署用 `autoheal` 旁路容器盯 `api` 的 HEALTHCHECK（每 30s 探测 `/api/healthz`），连续失败变 unhealthy 就自动 `docker restart`；裸机部署用 `deploy/systemd/dangqi-watchdog.{sh,service,timer}`（每分钟探活，连续 3 次失败 `systemctl restart dangqi-api`）。
+- **镜像延迟告警**：镜像 `pending` 超过 `MIRROR_ALERT_MINUTES`（默认 5 分钟）→ 服务端 `mirror.delayed=true`，顶部徽标变红字「镜像延迟」并弹一次 toast，弹窗显示「已延迟 N 分钟（上次失败原因）」与「重试镜像」按钮；同步成功后自动恢复「已同步」。
+- **回收站跨端**：`trash` 与 `restoredIds` 随快照同步——A 设备删除的档期，B 设备同步后在回收站能看到并点「恢复」（`restoredAt >= deletedAt` 覆盖 tombstone，两端都复活）；在任一端「彻底删除」会推新 tombstone 并清掉其它端的回收站条目。
+- **PWA 离线壳**：`manifest.webmanifest` + `sw.js` 预缓存应用壳，断网/弱网时页面照常打开、可继续录单（数据写 localStorage，联网后 `online` 事件或 10 秒重试自动补推）；支持「添加到主屏幕」。Service Worker 需要 **HTTPS 或 localhost/127.0.0.1**，纯 HTTP + IP 访问时自动跳过注册、不影响使用。
 
 ## 本地运行
 
@@ -63,13 +67,15 @@ STATIC_DIR=frontend PORT=8088 DB_PATH=data/dangqi.db node backend/server.js
 ## 测试
 
 ```bash
-node --test                       # 后端/合并内核：33 项（merge 14 / API 14 / mirror 3 / migrate 2）
+node --test                       # 后端/合并内核/部署自检：49 项（merge 18 / API 15 / mirror 4 / migrate 2 / backup 4 / deploy 6）
 
 # 前端 e2e（需 puppeteer-core 与系统 Chrome；NODE_PATH 指向含 puppeteer-core 的 node_modules）
 node tests/e2e/guard.e2e.cjs          # 18 项
 node tests/e2e/import.e2e.cjs         # 9 项
 node tests/e2e/dirty.e2e.cjs          # 7 项
-node tests/e2e/fix-regression.e2e.cjs # 49 项（UI 回归 + 配置 tombstone + 自建后端双端同步）
+node tests/e2e/pwa.e2e.cjs            # 11 项（Service Worker / 预缓存 / 断网刷新 / 断网录单）
+node tests/e2e/pwa-guide.e2e.cjs      # 18 项（安装引导：Chrome prompt / iOS 步骤 / 免打扰 / standalone；更新提示：waiting SW → 立即刷新）
+node tests/e2e/fix-regression.e2e.cjs # 66 项（UI 回归 + 单测 tombstone + 双端同步 + 跨端回收站 + 镜像延迟告警 UI）
 ```
 
 ## 部署到你的云服务器（Ubuntu）
@@ -123,6 +129,9 @@ sudo useradd -r -s /usr/sbin/nologin dangqi
 sudo mkdir -p /opt/dangqi-server/data && sudo chown -R dangqi:dangqi /opt/dangqi-server
 sudo cp deploy/.env.example /opt/dangqi-server/.env   # 后端会读取进程环境，修改：PORT=8080 DB_PATH=/opt/dangqi-server/data/dangqi.db 等
 sudo cp deploy/systemd/dangqi-api.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now dangqi-api
+# 卡死自愈看门狗（每分钟探活，连续 3 次失败自动重启 dangqi-api）
+sudo cp deploy/systemd/dangqi-watchdog.sh /usr/local/bin/ && sudo chmod +x /usr/local/bin/dangqi-watchdog.sh
+sudo cp deploy/systemd/dangqi-watchdog.service deploy/systemd/dangqi-watchdog.timer /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now dangqi-watchdog.timer
 sudo cp deploy/nginx/dangqi.conf /etc/nginx/sites-available/dangqi.conf   # 改 server_name / 证书
 sudo ln -s /etc/nginx/sites-available/dangqi.conf /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -142,6 +151,10 @@ sudo ln -s /etc/nginx/sites-available/dangqi.conf /etc/nginx/sites-enabled/ && s
 | `SUPABASE_SERVICE_KEY` | 空 | Supabase **service_role** key（只放服务器 `.env`，绝不进前端） |
 | `SUPABASE_BUCKET` / `SUPABASE_PREFIX` | `dangqi-data` / `users` | 镜像对象路径 `<prefix>/<userId>/data.json` |
 | `MIRROR_INTERVAL_MS` | `5000` | 镜像轮询间隔 |
+| `MIRROR_ALERT_MINUTES` | `5` | 镜像延迟告警阈值（分钟）；pending 超过该时长标红「镜像延迟」 |
+| `BACKUP_INTERVAL_HOURS` | `24` | 自动备份间隔（小时）；`0` 关闭；`:memory:` 库自动不启用 |
+| `BACKUP_KEEP` | `14` | 自动备份保留份数（更旧的自动清理） |
+| `BACKUP_DIR` | `<DB_PATH 目录>/backups` | 自动备份目录（Docker 内固定 `/data/backups`，随命名卷持久化） |
 
 ## Supabase 镜像与旧数据迁移
 
@@ -157,15 +170,28 @@ sudo ln -s /etc/nginx/sites-available/dangqi.conf /etc/nginx/sites-enabled/ && s
    迁移后队列自动把合并结果镜像回 Supabase（写到新 uid 路径）。
 3. 旧链接页面保留作只读备份即可，不再作为写入入口（避免双写冲突）。
 
-## 备份
+## 备份（自动 + 手动）
+
+**自动备份（内置，无需 cron）**：后端进程内定时器按 `BACKUP_INTERVAL_HOURS`（默认 24h）用 `VACUUM INTO` 生成 SQLite 一致性快照到 `BACKUP_DIR`（Docker 为 `/data/backups`，在 `dangqi-data` 卷里；裸机默认 `data/backups/`），文件名 `dangqi-YYYYMMDD-HHMMSS.db`，保留最近 `BACKUP_KEEP`（默认 14）份并自动清理更旧的。服务启动时若距上次备份已超过间隔，会在 2 秒后立刻补一份。状态见 `GET /api/healthz` 的 `backup` 字段（`lastBackupAt / lastFile / lastError`），成功日志 `[backup] 已生成备份 …`。
+
+**手动 / 脚本备份**（同一套逻辑，适合迁移前手工留一份）：
 
 ```bash
 # 在线一致性备份（VACUUM INTO，运行中也安全）
 DB_PATH=/data/dangqi.db BACKUP_DIR=/data/backups node backend/scripts/backup.js
-# crontab 例：每天 03:10
-10 3 * * * cd /opt/dangqi-server && DB_PATH=/data/dangqi.db BACKUP_DIR=/data/backups node backend/scripts/backup.js >> /var/log/dangqi-backup.log 2>&1
 ```
+
+**恢复**：停掉 api → 把某个 `dangqi-*.db` 备份拷成 `DB_PATH` 指向的文件（覆盖前先另存当前库）→ 启动 api。Docker：`docker compose stop api`，用 `docker run --rm -v <卷名>:/data alpine cp /data/backups/dangqi-xxx.db /data/dangqi.db` 之类替换后再 `up -d`。
 也可随时在新页面「数据备份 → 导出 JSON」或 `GET /api/export.json` 导出。
+
+## PWA 离线壳
+
+- `frontend/manifest.webmanifest` + `frontend/sw.js` + `frontend/icons/*`（192 / 512 / maskable 512 / apple-touch-icon）。
+- Service Worker：预缓存应用壳（HTML/CSS/JS/manifest/图标）；页面导航网络优先、断网回退缓存；静态资源缓存优先 + 后台更新；`/api/*` 永不缓存。
+- 安装条件：**HTTPS**（或 localhost / 127.0.0.1）。用域名 + Caddy 自动证书后，手机浏览器会出现「添加到主屏幕 / 安装应用」。纯 HTTP + IP 访问时 SW 不会注册（页面照常用，只是没有离线壳）。
+- **安装引导**（`frontend/js/pwa.js`）：Chrome / Edge / Android 接管 `beforeinstallprompt`，页面底部出现「安装到桌面 · 离线也能用 [安装] [以后再说]」，点安装调起系统安装框；iOS Safari 没有该事件，1.5 秒后出现「安装到主屏幕 [怎么安装]」，点开是 3 步图文（分享 → 添加到主屏幕 → 添加）；`display-mode: standalone`（已安装）不显示；点「以后再说 / 知道了」7 天内免打扰（`localStorage.wb_dangqi_pwa_install`）。
+- **更新提示**：`sw.js` 安装后**不再自动 skipWaiting**，新版本进入 waiting → 页面底部（移动端在导航栏上方）出现「发现新版本，刷新后生效 [立即刷新] [×]」；点「立即刷新」→ 通知新 SW `SKIP_WAITING` 激活并自动刷新页面（约 1 秒）。页面每 30 分钟、切回前台、网络恢复时自动 `reg.update()` 检查新版本；如果用户点了 × 稍后，下次打开/刷新仍会提示。
+- 发布新版本前端时：把 `frontend/sw.js` 里的 `CACHE = 'dangqi-shell-v2'` 改成 `v3`…（版本号 +1）——这就是触发「发现新版本」的信号，**不需要**用户手动清缓存；`index.html`、`sw.js` 在 Caddy/nginx/后端都已设 `no-cache`。
 
 ## API 摘要
 

@@ -4,13 +4,17 @@
 #   - DOMAIN 填域名（如 dangqi.example.com）→ Caddy 自动申请 HTTPS 证书，走 80/443；
 #   - 只有公网 IP / 想用自定义端口 → DOMAIN=:80（纯 HTTP，HTTP_PORT 默认 8088，即 http://<公网IP>:8088）；
 #   - api 不直接对外暴露端口，只通过 Caddy 反代 /api/*；
-#   - frontend 静态目录以只读方式挂进 caddy 的 /srv（前后端分离，前端可单独替换/上 CDN）。
+#   - frontend 静态目录以只读方式挂进 caddy 的 /srv（前后端分离，前端可单独替换/上 CDN）；
+#   - autoheal 旁路容器：监听带 label autoheal=true 的容器健康状态，Docker HEALTHCHECK 连续失败（unhealthy）时自动 docker restart api；
+#     进程崩溃/退出的自愈由 api 自身的 restart: unless-stopped 负责。
 services:
   api:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
+    labels:
+      autoheal: "true"
     environment:
       PORT: 8080
       DB_PATH: /data/dangqi.db
@@ -21,6 +25,10 @@ services:
       SUPABASE_BUCKET: ${SUPABASE_BUCKET:-dangqi-data}
       SUPABASE_PREFIX: ${SUPABASE_PREFIX:-users}
       MIRROR_INTERVAL_MS: ${MIRROR_INTERVAL_MS:-5000}
+      MIRROR_ALERT_MINUTES: ${MIRROR_ALERT_MINUTES:-5}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_DIR: /data/backups
     volumes:
       - dangqi-data:/data
     expose:
@@ -47,6 +55,22 @@ services:
       - ../frontend:/srv:ro
       - caddy-data:/data
       - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 卡死自愈：docker 的 restart 策略管不到「进程活着但接口卡死」；autoheal 盯 HEALTHCHECK 状态，unhealthy 自动重启 api
+  autoheal:
+    image: willfarrell/autoheal:latest
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: 30
+      AUTOHEAL_START_PERIOD: 30
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     logging:
       driver: json-file
       options:

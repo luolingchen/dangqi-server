@@ -1,0 +1,10 @@
+[Unit]
+Description=Dangqi Workbench API health watchdog (restart when /api/healthz fails)
+After=network.target
+
+[Service]
+Type=oneshot
+Environment=PORT=8080
+Environment=WATCHDOG_UNIT=dangqi-api
+Environment=WATCHDOG_MAX_FAIL=3
+ExecStart=/usr/local/bin/dangqi-watchdog.sh

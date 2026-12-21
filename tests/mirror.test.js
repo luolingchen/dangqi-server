@@ -118,6 +118,40 @@ test('镜像失败退避重试 → 手动 retry 成功；失败期间主库保�
   } finally { await S.close(); await fake.close(); }
 });
 
+test('镜像延迟告警：pending 超过阈值 → delayed=true（带 pendingSince/alertAfterMs/pendingMs）；同步成功后清除', async () => {
+  const fake = await startFakeSupabase('sk-test');
+  fake.failNext = 100;
+  const S = await startTestServer({ SUPABASE_URL: fake.base, SUPABASE_SERVICE_KEY: 'sk-test', MIRROR_INTERVAL_MS: '20', MIRROR_ALERT_MINUTES: '0.005' }); // 0.005 分钟 = 300ms
+  try {
+    const c = S.client();
+    await c.post('/api/auth/register', { email: 'delay@example.com', password: 'secret1' });
+    const put = await c.put('/api/snapshot', { schemaVersion: 1, data: { events: [ev('e1')] } });
+    assert.equal(put.data.mirror.delayed, false);
+    assert.ok(put.data.mirror.pendingSince > 0, '写入后应记录 pendingSince');
+    assert.equal(put.data.mirror.alertAfterMs, 300);
+
+    const delayed = await waitFor(async () => {
+      const st = await c.get('/api/sync/status');
+      return st.data.mirror.delayed === true && st.data.mirror.pending === true && st.data.mirror.lastError;
+    }, 3000);
+    assert.ok(delayed, '超过阈值应标记 delayed');
+    const st = await c.get('/api/sync/status');
+    assert.ok(st.data.mirror.pendingMs >= 300);
+    assert.equal(typeof st.data.mirror.pendingSince, 'number');
+
+    fake.failNext = 0;
+    await c.post('/api/sync/retry', {});
+    const ok = await waitFor(async () => {
+      const s = await c.get('/api/sync/status');
+      return s.data.mirror.pending === false && s.data.mirror.delayed === false;
+    }, 4000);
+    assert.ok(ok, '同步成功后 pending/delayed 应清零');
+    const st2 = await c.get('/api/sync/status');
+    assert.equal(st2.data.mirror.pendingSince, null);
+    assert.equal(st2.data.mirror.pendingMs, 0);
+  } finally { await S.close(); await fake.close(); }
+});
+
 test('Supabase 凭据错误（401）→ 记为失败并保留错误信息', async () => {
   const fake = await startFakeSupabase('right-key');
   const S = await startTestServer({ SUPABASE_URL: fake.base, SUPABASE_SERVICE_KEY: 'wrong-key', MIRROR_INTERVAL_MS: '20' });
