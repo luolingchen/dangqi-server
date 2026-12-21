@@ -173,10 +173,11 @@ async function scenarioCore(browser) {
     const evs = JSON.parse(localStorage.getItem('wb_dangqi_events'));
     const ne = evs.find(e => e.client === '冲突客户');
     const cell = document.querySelector(`.cell[data-date="${d}"]:not(.other)`);
-    return { n: evs.length, ne: ne && { date: ne.date, dueDate: ne.dueDate, amount: ne.amount }, heat: cell ? (cell.querySelector('.heat-count') || {}).textContent : null, form: getComputedStyle(document.getElementById('form-mask')).display };
+    return { n: evs.length, ne: ne && { date: ne.date, dueDate: ne.dueDate, amount: ne.amount }, tag: cell ? (cell.querySelector('.cust-tag') || {}).textContent : null, tagTitle: cell && cell.querySelector('.cust-tag') ? cell.querySelector('.cust-tag').getAttribute('title') : null, form: getComputedStyle(document.getElementById('form-mask')).display };
   }, conflictDate);
   check(afterOk.n === before + 1 && afterOk.ne && afterOk.ne.date === conflictDate && afterOk.ne.dueDate === conflictDate, '确认后照常保存（1 条新档期，日期/回款日正确）', JSON.stringify(afterOk.ne));
-  check(afterOk.heat === '2', '日历该日角标 = 2', afterOk.heat);
+  check(afterOk.tag === '今日/冲突', '日历该日角标显示客户缩略名「今日/冲突」（不显示档期数字）', afterOk.tag);
+  check(/今日客户/.test(afterOk.tagTitle || '') && /冲突客户/.test(afterOk.tagTitle || ''), '角标 title 含完整客户名单', afterOk.tagTitle);
 
   // --- 编辑改日期：回款日自动跟随 + 手动改回款日 ---
   await page.click('[data-tab="ledger"]');
@@ -210,10 +211,10 @@ async function scenarioCore(browser) {
   const cellAfter = await page.evaluate((d, td) => {
     const c = document.querySelector(`.cell[data-date="${d}"]:not(.other)`);
     const t = document.querySelector(`.cell[data-date="${td}"]:not(.other)`);
-    return { oldHeat: c ? (c.querySelector('.heat-count') || {}).textContent || null : 'no-cell', todayHeat: t ? (t.querySelector('.heat-count') || {}).textContent : null };
+    return { oldTag: c ? ((c.querySelector('.cust-tag') || {}).textContent || null) : 'no-cell', todayTag: t ? (t.querySelector('.cust-tag') || {}).textContent : null };
   }, o1Date, TODAY);
-  check(cellAfter.oldHeat === null, '旧日期格角标消失（该日已无档期，改期后日历同步）', JSON.stringify(cellAfter));
-  check(cellAfter.todayHeat === '2', '今天格角标仍为 2（原 t1 + 冲突新建）', cellAfter.todayHeat);
+  check(cellAfter.oldTag === null, '旧日期格角标消失（该日已无档期，改期后日历同步）', JSON.stringify(cellAfter));
+  check(cellAfter.todayTag === '今日/冲突', '今天格角标仍为「今日/冲突」（原 t1 + 冲突新建）', cellAfter.todayTag);
 
   // --- 编辑已有档期（该日只有它自己）不自我误报冲突 ---
   await page.evaluate(() => { const b = document.querySelector('#ledger-cards [data-edit="f1"]'); b.closest('.lg-card').querySelector('.lg-head').click(); });
@@ -357,9 +358,9 @@ async function scenarioServerSync(browser) {
   await A.click('#cloud-sync-now'); await sleep(1000);
   const aAfter = await A.evaluate((d) => {
     const cell = document.querySelector(`.cell[data-date="${d}"]:not(.other)`);
-    return { ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), heat: cell ? (cell.querySelector('.heat-count') || {}).textContent : null, status: document.getElementById('cloud-status').textContent };
+    return { ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), tag: cell ? (cell.querySelector('.cust-tag') || {}).textContent : null, status: document.getElementById('cloud-status').textContent };
   }, remoteDate);
-  check(aAfter.ids.includes('rem') && aAfter.heat === '1', 'A 端「立即同步」后拿到 B 的档期并刷新界面（不互相覆盖）', JSON.stringify(aAfter));
+  check(aAfter.ids.includes('rem') && aAfter.tag === '远端', 'A 端「立即同步」后拿到 B 的档期并刷新界面（角标显示「远端」）', JSON.stringify(aAfter));
 
   // 退出登录
   await A.evaluate(() => document.querySelector('#cloud-logout').click()); await sleep(500);

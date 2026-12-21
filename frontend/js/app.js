@@ -35,6 +35,14 @@
     var s=v.toLocaleString('zh-CN',{minimumFractionDigits:0,maximumFractionDigits:2});
     return '¥'+s;
   }
+  // 客户缩略名（日历角标用）：去掉称谓后缀后取前 2 个字（王女士→王，欧阳女士→欧阳，星河文化传媒→星河）
+  function abbrClient(name){
+    var s=String(name==null?'':name).replace(/\s+/g,'');
+    if(!s)return '未名';
+    var m=s.match(/^(.{1,2}?)(女士|先生|小姐|老师|师傅|老板|经理|总监|总)$/);
+    if(m)s=m[1];
+    return s.slice(0,2);
+  }
   function fmtDateShort(s){
     // 走 normDate 归一化：脏数据（null/缺失/非法）不再抛 TypeError 中断整页渲染
     var n=normDate(s);
@@ -378,7 +386,10 @@
         var maxA=maxDayAmount(viewYear,viewMonth);
         var density=maxA?Math.min(1,dayAmt/maxA):0;
         var heatCls = density===0?'':(density<0.34?'h-green':(density<0.67?'h-amber':'h-red'));
-        inner+='<span class="heat-count">'+evs.length+'</span>';
+        // 角标 = 客户缩略名（多人时最多显示前两个，用 / 连接，超出用 … 省略；title 里放完整名单）
+        var custNames=evs.map(function(e){return abbrClient(e.client);});
+        var custLabel=custNames.slice(0,2).join('/')+(custNames.length>2?'…':'');
+        inner+='<span class="cust-tag" title="'+esc(evs.map(function(e){return (e.client||'')+' · '+(e.project||'');}).join('；'))+'">'+esc(custLabel)+'</span>';
         if(density>0) inner+='<div class="heat-bar"><span class="'+heatCls+'" style="width:'+Math.round(density*100)+'%"></span></div>';
       }
       html+='<div class="'+cls+'" tabindex="0" data-date="'+dateStr+'" data-other="'+c.other+'">'+inner+'</div>';
