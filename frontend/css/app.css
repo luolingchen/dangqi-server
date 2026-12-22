@@ -1033,3 +1033,23 @@
     body.print-preview-open .ps-wd{border-color:#999 !important;}
     body.print-preview-open .ps-row,.ps-list{break-inside:avoid;}
   }
+
+  /* ================================================================
+     PWA 安装入口：页头常驻「安装应用」按钮（强调色）+ 安装帮助弹窗
+     ================================================================ */
+  .pwa-install-btn{height:42px;flex:none;padding:0 14px;border-radius:var(--r-xs);border:none;background:var(--accent);color:var(--on-accent);font-family:inherit;font-size:var(--fs-md);font-weight:var(--fw-bold);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;transition:transform .15s ease,filter .15s ease;box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 35%,transparent);}
+  .pwa-install-btn:hover{filter:brightness(1.06);}
+  .pwa-install-btn:active{transform:scale(.95);}
+  .pwa-install-btn svg{width:18px;height:18px;flex:none;}
+  .pwa-install-btn[hidden]{display:none;}
+  .pwa-help-body{font-size:var(--fs-base);color:var(--txt);line-height:1.7;}
+  .pwa-help-body b{font-weight:var(--fw-bold);color:var(--txt);}
+  @media(max-width:430px){
+    header.app{gap:6px;}
+    .pwa-install-btn{width:42px;padding:0;}
+    .pwa-install-btn .pi-txt{display:none;}
+  }
+  @media(max-width:370px){
+    header.app .logo{display:none;}
+    header.app h1{font-size:var(--fs-md);}
+  }

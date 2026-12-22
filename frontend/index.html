@@ -104,6 +104,10 @@
       <h1>档期记录工作台</h1>
       <div class="sub">点日期即建档期 · 结账状态一目了然 · 收入自动统计</div>
     </div>
+    <button class="pwa-install-btn" id="btn-pwa-install" type="button" title="安装到桌面（离线也能用）" aria-label="安装应用" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+      <span class="pi-txt">安装应用</span>
+    </button>
     <div class="cloud-wrap">
       <span class="cloud-status" id="cloud-status" data-type="idle">单机</span>
       <button class="cloud-toggle" id="btn-cloud" title="存储与同步" aria-label="存储与同步">
@@ -537,6 +541,16 @@
       </ol>
       <div class="field" style="margin-top:14px;"><button class="btn primary" id="pwa-ios-ok" type="button" style="width:100%;">知道了</button></div>
       <p style="font-size:var(--fs-sm);color:var(--txt2);margin:8px 0 0;text-align:center;">微信/QQ 内置浏览器请先点右上角「…」→「在 Safari 中打开」</p>
+    </div>
+  </div>
+</div>
+<!-- PWA 安装帮助弹窗（点了「安装应用」但当前环境无法直接调起安装时的说明） -->
+<div class="modal-mask" id="pwa-help-mask">
+  <div class="modal" style="max-width:420px;">
+    <div class="mh"><span id="pwa-help-title">安装到桌面</span><button class="close" id="pwa-help-close" type="button" aria-label="关闭">×</button></div>
+    <div class="mb">
+      <div class="pwa-help-body" id="pwa-help-body"></div>
+      <div class="field" style="margin-top:14px;"><button class="btn primary" id="pwa-help-ok" type="button" style="width:100%;">知道了</button></div>
     </div>
   </div>
 </div>

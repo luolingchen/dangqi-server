@@ -10,7 +10,7 @@
  *  - /api/*：永远走网络、绝不缓存（接口失败由页面 js/api.js 的离线队列处理，数据仍在 localStorage）
  *  - 非 GET 请求与跨域请求：不拦截
  */
-const CACHE = 'dangqi-shell-v9';
+const CACHE = 'dangqi-shell-v10';
 const SHELL = [
   '/',
   '/index.html',

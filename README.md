@@ -47,6 +47,7 @@ Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, upda
 - UI 体验（第四批收尾）：金额 `¥` 符号缩小一号（`fmtMoney` 输出 `<span class="cur">¥</span>`，纯文本场景用 `fmtMoneyText`）；统计柱状图「合同额 / 实收」口径切换 chip（合同额=已收/未收堆叠，实收=单色绿柱并按当年最大月实收重新缩放；标题/图例/柱顶数值/aria-label/悬停提示同步，选择记在 localStorage `wb_dangqi_chart_mode`）；全部可点按钮 / 控件触控热区统一 ≥ 40px（月历年月、年份切换、资料库行操作、弹窗关闭、滚轮快捷日期、表单按钮、回收站、安装/更新提示条、口径 chip 等）。
 - 档期「添加时间」：点开某天的抽屉后，每条档期显示「添加于 YYYY-MM-DD HH:mm」（`createdAt` 本地时间）；台账卡片展开后的明细网格也有「添加时间」一格（缺失/非法时间自动隐藏）。
 - 打印日程（月历右栏「打印日程」）：不再直接调 `window.print()`（微信/QQ 内置浏览器、部分手机壳会静默失效），改为先弹「打印预览」——A4 风格日程表（标题+本月汇总、7 列月历含农历与每天档期、本月档期明细、打印时间）；底部三个按钮：**打印 / 另存为 PDF**（仅打印预览里的 `.print-sheet`）、**导出图片**（Canvas 生成 1240px 宽高清 PNG，弹层内长按保存或下载，任何环境可用）、关闭。手机端预览为底部抽屉：格子里只显示公历+农历+「N 场」角标，完整信息看下方明细列表。
+- PWA 安装入口（醒目常驻）：页头标题右侧新增强调色实底「安装应用」按钮（手机端收起为 42px 下载图标按钮，320–390px 页头无溢出、标题单行），不随安装条「以后再说」隐藏，已安装 / 独立窗口（standalone）运行时自动隐藏，卸载后再次可安装时恢复。点击按环境自动处理：有 `beforeinstallprompt` → 调起系统安装框；iOS → 图文步骤弹窗；微信 / QQ 等内置浏览器 → 「右上角 … → 在浏览器打开」指引；HTTP 非安全上下文 → 提示需 HTTPS；其它桌面浏览器 → 手动安装步骤（地址栏安装图标 / 菜单）。原底部安装条保留（捕获安装事件后仍自动出现）。
 - 外观：三主题 `warm`（护眼米黄）/ `light`（纯白）/ `dark`（中性石墨黑，品牌琥珀金仅作强调色）；日历同格双显：上排公历数字（保持原字号居中：桌面 15px / 窄屏 13px）+ 下排农历小字（桌面 11px / 平板 10px / 手机 9px / 超窄 8px；`初一` 显示月份名如「冬月」「闰四月」并用强调色高亮，其余显示「初二…三十」）；悬停给「公历 YYYY-MM-DD · 农历 冬月初二」；手机端日期双行区统一下移让开右上角客户角标。
 - 主库保存**不依赖** Supabase：Supabase 未配置/不可达时只在界面提示「镜像待同步」，主库照常可用；`/api/sync/status` 可查进度与上次错误。
 - 如何确认镜像完成：镜像成功后后端日志打印 `[mirror] 已同步 userId=… revision=N → dangqi-data/users/<uid>/data.json`；前端在 `pending` 期间每 2 秒轮询 `/api/sync/status`，成功后顶部徽标与弹窗自动从「镜像待同步」翻成「已同步」（失败重试期间放宽到 5 秒）。
@@ -86,6 +87,7 @@ node tests/e2e/ui-batch.e2e.cjs       # 34 项（双栏 Dashboard / Bottom Sheet
 node tests/e2e/ui-polish.e2e.cjs      # 30 项（统计分层+环比 / 图表悬停提示 / 月历悬停浮卡 / 台账扫读+逾期 / 抽屉汇总 / aria 与 focus-visible / 离线提示条）
 node tests/e2e/ui-final.e2e.cjs       # 21 项（¥ 符号缩小 / 柱状图口径切换+记忆 / 触控热区 ≥ 40px 全量实测）
 node tests/e2e/print.e2e.cjs          # 29 项（打印预览弹层 / window.print 调用 / 打印媒体只输出预览 / Canvas 导出 PNG / 空月份 / 手机端底部抽屉）
+node tests/e2e/pwa-button.e2e.cjs     # 24 项（页头「安装应用」按钮：帮助弹窗 / 安装事件 prompt / appinstalled 隐藏与恢复 / 微信指引 / HTTP 提示 / standalone 隐藏 / iOS 步骤 / 390·360·320 布局无溢出）
 node tests/e2e/fix-regression.e2e.cjs # 66 项（UI 回归 + 单测 tombstone + 双端同步 + 跨端回收站 + 镜像延迟告警 UI）
 ```
 
