@@ -78,7 +78,16 @@
           try { reg.update().catch(function () {}); } catch (e) {}
         }
         setInterval(check, 30 * 60 * 1000);                       // 每 30 分钟查一次
-        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') {
+            check();
+            // 回到页面时若还有等待中的新版本，把提示条亮出来
+            if (reg.waiting && navigator.serviceWorker.controller) showUpdateBar(reg.waiting);
+          } else if (pendingWorker) {
+            // 页面切到后台时静默激活已下载好的新版本（不打断正在填写的内容）；下次回到页面自动生效
+            try { pendingWorker.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+          }
+        });
         window.addEventListener('online', check);
       }).catch(function (e) { console.warn('ServiceWorker 注册失败（不影响使用）', e); });
     });

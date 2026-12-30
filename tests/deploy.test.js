@@ -93,6 +93,23 @@ test('合并内核同构一致性：shared/merge.js 与 frontend/js/merge.js 逐
   assert.ok(a.equals(b), 'frontend/js/merge.js 与 shared/merge.js 不一致，请重新复制（否则浏览器端合并规则会落后于服务端）');
 });
 
+test('防旧缓存加固：SW 静态资源网络优先（断网才用缓存）、安装绕过 HTTP 缓存、入口 HTML no-cache、页面显示前端版本', () => {
+  const sw = read('frontend/sw.js');
+  const fetchBlock = sw.slice(sw.indexOf("self.addEventListener('fetch'"));
+  assert.match(fetchBlock, /event\.respondWith\(\s*fetch\(req\)[\s\S]*?\.catch\(\(\) => caches\.match\(req\)\)/, '静态资源应以网络优先，失败才回退缓存');
+  assert.ok(!/return cached \|\| network/.test(fetchBlock), '不应再使用缓存优先（stale-while-revalidate）策略');
+  assert.match(sw, /cache:\s*'reload'/, 'install 预缓存应绕过浏览器 HTTP 缓存');
+  assert.match(sw, /const CACHE = 'dangqi-shell-v\d+';/);
+  const caddy = read('deploy/Caddyfile');
+  assert.match(caddy, /@html path \/ \/index\.html/);
+  assert.match(caddy, /header @html Cache-Control "no-cache"/);
+  const index = read('frontend/index.html');
+  assert.match(index, /id="app-ver"/, '备份区应有版本号占位（由 JS 写入，避免 HTML 新/JS 旧时误报版本）');
+  const app = read('frontend/js/app.js');
+  assert.match(app, /data-app-ver/);
+  assert.match(app, /前端版本 v\d+ · 缓存 dangqi-shell-v\d+/, '版本号应由 app.js 写入');
+});
+
 test('反向代理：Caddy 与 nginx 对 sw.js 设 no-cache，manifest 声明正确 MIME', () => {
   const caddy = read('deploy/Caddyfile');
   assert.match(caddy, /@sw path \/sw\.js/);

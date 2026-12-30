@@ -6,11 +6,12 @@
  *    新 SW 安装完成后进入 waiting，页面（js/pwa.js）会弹出「发现新版本 → 立即刷新」，
  *    用户点击后 postMessage({type:'SKIP_WAITING'}) 激活新 SW 并刷新页面
  *  - 页面导航（navigate）：网络优先（拿到新版本顺便更新缓存），断网回退缓存的 index.html
- *  - 静态资源：缓存优先 + 后台更新（stale-while-revalidate），断网直接用缓存
+ *  - 静态资源：网络优先（保证发版 / git pull 后普通刷新就能拿到最新 HTML/JS/CSS，不会卡在旧缓存），
+ *    断网回退缓存；网络成功时顺手更新缓存
  *  - /api/*：永远走网络、绝不缓存（接口失败由页面 js/api.js 的离线队列处理，数据仍在 localStorage）
  *  - 非 GET 请求与跨域请求：不拦截
  */
-const CACHE = 'dangqi-shell-v11';
+const CACHE = 'dangqi-shell-v12';
 const SHELL = [
   '/',
   '/index.html',
@@ -28,7 +29,8 @@ const SHELL = [
 
 self.addEventListener('install', (event) => {
   // 注意：不在这里 skipWaiting —— 新版先进入 waiting，由页面提示用户「立即刷新」后再激活
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  // cache: 'reload' 绕过浏览器 HTTP 缓存，确保新版本壳拿到的是服务器上的最新文件
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (event) => {
@@ -67,18 +69,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // 网络优先：拿到就返回并刷新缓存；断网（或网络异常）再回退到缓存
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
   );
 });
