@@ -960,8 +960,9 @@
   /* 4 · 档期「添加时间」：抽屉内低调显示，台账展开明细为普通单元格 */
   .day-ev .de-added{color:var(--txt3);}
 
-  /* 5 · 备份区底部显示前端版本（排查「是不是旧缓存」用） */
-  .app-ver{flex:1 0 100%;font-size:var(--fs-sm);color:var(--txt3);padding-top:2px;}
+  /* 5 · 备份区底部显示前端版本（排查「是不是旧缓存」用；由 app.js 写入，旧版 JS 不会填这行 → 空白即代表还在跑旧代码） */
+  .app-ver{flex:1 0 100%;font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--txt2);padding-top:7px;margin-top:2px;border-top:1px dashed var(--border);line-height:1.5;letter-spacing:.2px;}
+  .app-ver:empty{display:none;}
 
   /* ================================================================
      打印日程：预览弹层（A4 日程表） + 打印 / 导出 PNG 图片
