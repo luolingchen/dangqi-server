@@ -1,6 +1,7 @@
 /*
- * 统计页「未结账单」端到端测试
- * 覆盖：跨年全部未收齐（含金额 0 金额未定）分组/排序/字段/收起展开/展开更多/点行编辑/点收款/空状态/手机布局
+ * 统计页「未结账单」端到端测试（精简展示 + 截至今天）
+ * 展示：每行只显示 日期 · 客户 · 金额（+ 收款按钮），完整信息在行 title / 编辑表单
+ * 范围：只列截至今天（含今天）已到期/已发生的未结档期；回款日或档期日期在未来的不显示
  * 运行：node tests/e2e/unsettled.e2e.cjs
  */
 const path = require('node:path');
@@ -31,17 +32,18 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     const mk = (id, date, due, client, project, cat, amount, pays) => ({ id, date, dueDate: due, client, project, category: cat, amount, payments: pays || [], note: '', createdAt: iso, updatedAt: iso });
     const TODAY = fmt(new Date());
     const evs = [
-      mk('o1', addDays(-10), addDays(-6), '逾期客户', '逾期甲', '拍摄', 6000),
-      mk('o2', addDays(-5), addDays(-2), '部分客户', '部分乙', '会议', 4000, [{ amount: 1000, date: addDays(-1) }]),
+      mk('o1', addDays(-12), addDays(-6), '逾期客户', '逾期甲', '拍摄', 6000),
+      mk('o2', addDays(-8), addDays(-2), '部分客户', '部分乙', '会议', 4000, [{ amount: 1000, date: addDays(-1) }]),
       mk('s2', TODAY, TODAY, '今日客户', '今日丙', '拍摄', 5000),
-      mk('s1', TODAY, addDays(3), '未来客户', '未来丁', '拍摄', 8000),
+      mk('s1', TODAY, addDays(3), '未来客户', '未来丁', '拍摄', 8000),          // 回款日在未来 → 不显示
+      mk('tf', addDays(5), addDays(5), '未来零元', '未来零元项目', '会议', 0),  // 档期日期在未来 → 不显示
       mk('t2', '2023-03-10', '2023-03-10', '老账客户', '老账戊', '拍摄', 0),
       mk('t1', '2025-06-01', '2025-06-01', '新账客户', '新账己', '会议', 0),
       mk('paid', addDays(-1), addDays(-1), '已结客户', '已结庚', '拍摄', 9000, [{ amount: 9000, date: addDays(-1) }]),
     ];
 
     // ============ 1 · 主流程（桌面 1440） ============
-    console.log('\n【1 · 未结账单卡片：分组 / 排序 / 字段】');
+    console.log('\n【1 · 未结账单卡片：分组 / 排序 / 只显示 日期·客户·金额 / 未来不显示】');
     const { ctx, p, errs } = await openPage(1440, 1000, false);
     await p.evaluate((evs) => {
       localStorage.clear(); localStorage.setItem('wb_dangqi_theme', 'warm'); localStorage.setItem('wb_dangqi_theme_v', '2');
@@ -59,48 +61,58 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
       return {
         exists: !!card, display: getComputedStyle(card).display, meta: document.getElementById('unsettled-meta').textContent, scope: card.querySelector('.unsettled-scope').textContent,
         afterGrid: grid.getBoundingClientRect().bottom <= r.top + 1 && r.bottom <= firstChart.getBoundingClientRect().top + 1,
-        title: card.querySelector('.unsettled-title').textContent.replace(/\s+/g, ' ').trim(), groups, totalRows: document.querySelectorAll('#unsettled-list .ug-row').length,
+        groups, allRowIds: Array.from(document.querySelectorAll('#unsettled-list .ug-row')).map((x) => x.getAttribute('data-uid')),
+        leftover: document.querySelectorAll('#unsettled-list .ug-tag, #unsettled-list .ug-proj, #unsettled-list .ug-line1, #unsettled-list .ug-line2, #unsettled-list .ug-money, #unsettled-list .cat-chip').length,
       };
     });
-    check(init.exists && init.display !== 'none' && init.afterGrid, '统计页在「统计卡片下方、柱状图上方」显示未结账单卡片', 'top=' + Math.round(init.top || 0));
-    check(init.meta === '共 6 笔 · 待收 ¥22,000 · 另有 2 笔金额未定' && init.scope === '全部年份', '标题统计：共 6 笔 · 待收 ¥22,000 · 另有 2 笔金额未定（全部年份）', init.meta);
-    check(init.groups.length === 3 && init.groups[0].name === '已逾期' && init.groups[0].sub === '2 笔 · 待收 ¥9,000' && init.groups[1].name === '待收款' && init.groups[1].sub === '2 笔 · 待收 ¥13,000' && init.groups[2].name === '金额未定' && init.groups[2].sub === '2 笔 · 合同 ¥0', '三组：已逾期(¥9,000) / 待收款(¥13,000) / 金额未定(合同 ¥0) 笔数与小计正确', init.groups.map((g) => g.name + ':' + g.sub).join(' | '));
+    check(init.exists && init.display !== 'none' && init.afterGrid, '统计页在「统计卡片下方、柱状图上方」显示未结账单卡片', '');
+    check(init.scope === '截至今天 · 全部年份', '右上角标注「截至今天 · 全部年份」', init.scope);
+    check(init.meta === '共 5 笔 · 待收 ¥14,000 · 另有 2 笔金额未定', '标题统计：共 5 笔 · 待收 ¥14,000 · 另有 2 笔金额未定', init.meta);
+    check(init.groups.length === 3 && init.groups[0].name === '已逾期' && init.groups[0].sub === '2 笔 · 待收 ¥9,000' && init.groups[1].name === '今天到期' && init.groups[1].sub === '1 笔 · 待收 ¥5,000' && init.groups[2].name === '金额未定' && init.groups[2].sub === '2 笔 · 合同 ¥0', '三组：已逾期(2 笔 ¥9,000) / 今天到期(1 笔 ¥5,000) / 金额未定(2 笔 合同 ¥0)', init.groups.map((g) => g.name + ':' + g.sub).join(' | '));
     check(init.groups[0].rows.join(',') === 'o1,o2', '已逾期按逾期天数从多到少（6 天 → 2 天）', init.groups[0].rows.join(','));
-    check(init.groups[1].rows.join(',') === 's2,s1', '待收款按约定回款日从近到远（今天 → 3 天后）', init.groups[1].rows.join(','));
+    check(init.groups[1].rows.join(',') === 's2', '今天到期组只有今天回款的 1 条', init.groups[1].rows.join(','));
     check(init.groups[2].rows.join(',') === 't2,t1', '金额未定按档期日期从早到晚（2023 → 2025）', init.groups[2].rows.join(','));
-    check(init.totalRows === 6 && !init.groups.some((g) => g.rows.includes('paid')), '已收齐的档期不列入；跨年档期全部列出（含金额 0）', 'rows=' + init.totalRows);
+    check(init.allRowIds.join(',') === 'o1,o2,s2,t2,t1', '未来回款日(s1)/未来 0 元(tf)/已收齐(paid) 都不显示；跨年历史 0 元账单仍列出', init.allRowIds.join(','));
+    check(init.leftover === 0, '行内不再有徽标 / 项目 / 类型胶囊 / 第二排明细等旧元素', 'leftover=' + init.leftover);
 
     const rowsInfo = await p.evaluate(() => {
-      const get = (id) => { const r = document.querySelector('#unsettled-list .ug-row[data-uid="' + id + '"]'); if (!r) return null; return { tag: r.querySelector('.ug-tag').textContent, tagCls: r.querySelector('.ug-tag').className, date: r.querySelector('.ug-date').textContent, l1: r.querySelector('.ug-line1').textContent.replace(/\s+/g, ' ').trim(), l2: r.querySelector('.ug-line2').textContent.replace(/\s+/g, ' ').trim(), cur: r.querySelectorAll('.cur').length, btn: r.querySelector('.ug-collect') ? r.querySelector('.ug-collect').textContent : '', proj: r.querySelector('.ug-proj').textContent, client: r.querySelector('.ug-client').textContent }; };
-      const t = document.querySelector('#unsettled-list .ug-row[data-uid="t2"] .ug-tag');
-      return { o1: get('o1'), o2: get('o2'), s2: get('s2'), s1: get('s1'), t2: get('t2'), t1: get('t1'), tbdBorder: t ? getComputedStyle(t).borderStyle : '' };
+      const get = (id) => {
+        const r = document.querySelector('#unsettled-list .ug-row[data-uid="' + id + '"]'); if (!r) return null;
+        const btn = r.querySelector('.ug-collect');
+        return {
+          date: r.querySelector('.ug-date').textContent, client: r.querySelector('.ug-client').textContent,
+          amt: r.querySelector('.ug-amt').textContent, amtCls: r.querySelector('.ug-amt').className, cur: r.querySelectorAll('.cur').length,
+          btn: btn ? btn.textContent : '', btnH: btn ? Math.round(btn.getBoundingClientRect().height) : 0,
+          title: r.getAttribute('title') || '', kids: Array.from(r.children).map((c) => c.className.split(' ')[0]).join(','), rowH: Math.round(r.getBoundingClientRect().height),
+        };
+      };
+      return { o1: get('o1'), o2: get('o2'), s2: get('s2'), t2: get('t2'), t1: get('t1') };
     });
-    const o1 = rowsInfo.o1, o2 = rowsInfo.o2, s2 = rowsInfo.s2, s1 = rowsInfo.s1, t2 = rowsInfo.t2;
-    check(o1.tag === '逾期 6 天' && /over/.test(o1.tagCls) && /逾期甲/.test(o1.l1) && /逾期客户/.test(o1.l1) && /拍摄/.test(o1.l1), '逾期行：徽标「逾期 6 天」+ 项目 + 客户 + 类型胶囊', o1.l1);
-    check(/档期/.test(o1.l2) && /回款/.test(o1.l2) && /合同 ¥6,000/.test(o1.l2) && /已收 ¥0/.test(o1.l2) && /待收 ¥6,000/.test(o1.l2), '逾期行第二排：档期 / 回款 / 合同 / 已收 / 待收', o1.l2);
-    check(o2.tag === '逾期 2 天' && /合同 ¥4,000/.test(o2.l2) && /已收 ¥1,000/.test(o2.l2) && /待收 ¥3,000/.test(o2.l2), '部分收款行：逾期 2 天 · 合同 ¥4,000 · 已收 ¥1,000 · 待收 ¥3,000', o2.l2);
-    check(s2.tag === '今天到期' && /soon/.test(s2.tagCls) && s1.tag === '3 天后到期', '待收款行：今天到期 / 3 天后到期', s2.tag + ' / ' + s1.tag);
-    check(t2.tag === '金额未定' && /tbd/.test(t2.tagCls) && rowsInfo.tbdBorder === 'dashed' && /合同金额未填（待补录）/.test(t2.l2) && !/待收 ¥0/.test(t2.l2) && !/合同 ¥0/.test(t2.l2), '金额未定行：虚线徽标 + 「合同金额未填（待补录）」，不出现 合同 ¥0 / 待收 ¥0', t2.l2);
-    check(/^\d{2}-\d{2} 周[一二三四五六日]$/.test(t2.date) && !/周周/.test(t2.date) && t2.date.indexOf('03-10') === 0, '金额未定行日期显示档期日期（月-日 周X，无重复「周」字）', t2.date);
-    check(o1.cur > 0 && o1.btn === '收款' && t2.btn === '收款', '金额使用小号 ¥（.cur）；每行都有「收款」按钮（金额未定行也有）', 'cur=' + o1.cur);
+    const o1 = rowsInfo.o1, o2 = rowsInfo.o2, s2 = rowsInfo.s2, t2 = rowsInfo.t2, t1 = rowsInfo.t1;
+    check(o1.kids === 'ug-date,ug-client,ug-amt,ug-collect' && o1.date === addDays(-6) && o1.client === '逾期客户' && o1.amt === '¥6,000' && o1.btn === '收款' && o1.btnH >= 40, '每行只有 4 个元素：日期 / 客户 / 金额 / 收款按钮（o1: ' + o1.date + ' · ' + o1.client + ' · ' + o1.amt + '）', o1.kids);
+    check(o1.cur > 0 && /c-amber/.test(o1.amtCls), '金额为待收余额（琥珀色 + 小号 ¥）', o1.amtCls);
+    check(o2.date === addDays(-2) && o2.client === '部分客户' && o2.amt === '¥3,000', '部分收款 o2：金额显示待收余额 ¥3,000（不是合同 ¥4,000）', o2.date + ' ' + o2.amt);
+    check(/逾期甲/.test(o1.title) && /档期 /.test(o1.title) && /回款 /.test(o1.title) && /合同 ¥6,000/.test(o1.title) && /已收 ¥0/.test(o1.title) && /待收 ¥6,000/.test(o1.title), '完整信息保留在行 title 悬停提示（项目/档期/回款/合同/已收/待收）', o1.title.slice(0, 60));
+    check(/部分乙/.test(o2.title) && /合同 ¥4,000/.test(o2.title) && /已收 ¥1,000/.test(o2.title) && /待收 ¥3,000/.test(o2.title), 'o2 title 含 项目 / 合同 ¥4,000 / 已收 ¥1,000 / 待收 ¥3,000', '');
+    check(s2.date === TODAY && s2.client === '今日客户' && s2.amt === '¥5,000', '今天到期 s2：日期为今天 ' + TODAY + ' · 今日客户 · ¥5,000', s2.date + ' ' + s2.amt);
+    check(t2.date === '2023-03-10' && t2.client === '老账客户' && t2.amt === '金额未定' && /tbd/.test(t2.amtCls) && t2.cur === 0 && t1.date === '2025-06-01', '金额未定行：日期=档期日期、客户、金额显示灰色「金额未定」', t2.date + ' ' + t2.client + ' ' + t2.amt);
+    check(t2.btn === '收款' && t2.btnH >= 40, '金额未定行同样有可点的「收款」按钮（高 ' + t2.btnH + 'px）', '');
 
-    // ============ 2 · 点行打开编辑表单 ============
+    // ============ 2 · 点行编辑 / 点收款 ============
     console.log('\n【2 · 行点击 → 编辑表单；收款按钮 → 记录收款】');
     await p.evaluate(() => document.querySelector('#unsettled-list .ug-row[data-uid="o1"]').click()); await sleep(450);
     const ed = await p.evaluate(() => ({ disp: getComputedStyle(document.getElementById('form-mask')).display, title: document.getElementById('form-title').textContent, proj: document.getElementById('f-project').value, client: document.getElementById('f-client').value, amt: document.getElementById('f-amount').value }));
     check(ed.disp === 'flex' && ed.title === '编辑档期' && ed.proj === '逾期甲' && ed.client === '逾期客户' && ed.amt === '6000', '点击行 → 打开该档期的「编辑档期」表单（带入项目/客户/金额）', JSON.stringify(ed));
     await p.click('#form-cancel'); await sleep(300);
 
-    // 点 o2 收款：预填待收 3000
     await p.click('#unsettled-list .ug-row[data-uid="o2"] .ug-collect'); await sleep(450);
     const co = await p.evaluate(() => ({ disp: getComputedStyle(document.getElementById('settle-mask')).display, info: document.getElementById('settle-info').textContent.replace(/\s+/g, ' '), val: document.getElementById('settle-amount-input').value }));
-    check(co.disp === 'flex' && /待收\s*¥3,000/.test(co.info) && co.val === '3000', '点「收款」→ 记录收款弹窗，待收 ¥3,000、金额预填 3000', co.info.slice(-36));
+    check(co.disp === 'flex' && /待收\s*¥3,000/.test(co.info) && co.val === '3000', '点「收款」→ 记录收款弹窗，待收 ¥3,000、金额预填 3000', co.info.slice(-30));
     await p.click('#settle-ok'); await sleep(600);
     const afterO2 = await p.evaluate(() => { const e = JSON.parse(localStorage.getItem('wb_dangqi_events')).find((x) => x.id === 'o2'); return { meta: document.getElementById('unsettled-meta').textContent, groups: Array.from(document.querySelectorAll('#unsettled-list .ug-group')).map((g) => ({ key: g.getAttribute('data-ug-group-wrap'), sub: g.querySelector('.ug-sub').textContent })), gone: !document.querySelector('#unsettled-list .ug-row[data-uid="o2"]'), pays: e.payments.length, settled: e.isSettled, toast: (document.getElementById('toast-root') || {}).textContent || '' }; });
     check(afterO2.gone && afterO2.pays === 2 && afterO2.settled === true, '确认收款后 o2 已收齐并移出未结列表（收款记录 2 笔）', afterO2.toast);
-    check(afterO2.meta === '共 5 笔 · 待收 ¥19,000 · 另有 2 笔金额未定' && afterO2.groups[0].sub === '1 笔 · 待收 ¥6,000', '合计与分组小计即时刷新：共 5 笔 · 待收 ¥19,000 · 另有 2 笔金额未定；已逾期 1 笔 · ¥6,000', afterO2.meta);
+    check(afterO2.meta === '共 4 笔 · 待收 ¥11,000 · 另有 2 笔金额未定' && afterO2.groups[0].sub === '1 笔 · 待收 ¥6,000', '合计与分组小计即时刷新：共 4 笔 · 待收 ¥11,000 · 另有 2 笔金额未定；已逾期 1 笔 · ¥6,000', afterO2.meta);
 
-    // 点金额未定行收款：待收款（金额未定），输入 1500
     await p.click('#unsettled-list .ug-row[data-uid="t1"] .ug-collect'); await sleep(450);
     const ct = await p.evaluate(() => ({ disp: getComputedStyle(document.getElementById('settle-mask')).display, info: document.getElementById('settle-info').textContent.replace(/\s+/g, ' '), val: document.getElementById('settle-amount-input').value, ph: document.getElementById('settle-amount-input').placeholder }));
     check(ct.disp === 'flex' && /待收款（金额未定）/.test(ct.info) && ct.val === '' && /请输入本次收款金额/.test(ct.ph), '金额未定行点「收款」→ 待收显示「待收款（金额未定）」、输入框为空', ct.info.slice(-24));
@@ -108,7 +120,7 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     await p.click('#settle-ok'); await sleep(650);
     const afterT1 = await p.evaluate(() => { const e = JSON.parse(localStorage.getItem('wb_dangqi_events')).find((x) => x.id === 't1'); return { meta: document.getElementById('unsettled-meta').textContent, groups: Array.from(document.querySelectorAll('#unsettled-list .ug-group')).map((g) => ({ key: g.getAttribute('data-ug-group-wrap'), sub: g.querySelector('.ug-sub').textContent })), gone: !document.querySelector('#unsettled-list .ug-row[data-uid="t1"]'), pays: e.payments, settled: e.isSettled }; });
     check(afterT1.gone && afterT1.settled === true && afterT1.pays.length === 1 && afterT1.pays[0].amount === 1500, '输入 1500 确认 → 金额未定档期收齐（记录 1 笔 ¥1,500）并移出', JSON.stringify(afterT1.pays));
-    check(afterT1.meta === '共 4 笔 · 待收 ¥19,000 · 另有 1 笔金额未定' && afterT1.groups.find((g) => g.key === 'tbd').sub === '1 笔 · 合同 ¥0', '金额未定组剩 1 笔 · 合同 ¥0；顶部合计同步', afterT1.meta);
+    check(afterT1.meta === '共 3 笔 · 待收 ¥11,000 · 另有 1 笔金额未定' && afterT1.groups.find((g) => g.key === 'tbd').sub === '1 笔 · 合同 ¥0', '金额未定组剩 1 笔 · 合同 ¥0；顶部合计同步', afterT1.meta);
 
     // ============ 3 · 分组折叠 / 展开 ============
     console.log('\n【3 · 分组折叠 / 展开】');
@@ -117,7 +129,7 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     check(/collapsed/.test(col.cls) && col.disp === 'none' && col.aria === 'false', '点分组标题 → 折叠该组（隐藏行、箭头收起）', JSON.stringify(col));
     await p.click('#unsettled-list .ug-head[data-ug-group="soon"]'); await sleep(250);
     const exp = await p.evaluate(() => { const g = document.querySelector('#unsettled-list .ug-group[data-ug-group-wrap="soon"]'); return { cls: g.className, rows: g.querySelectorAll('.ug-row').length }; });
-    check(!/collapsed/.test(exp.cls) && exp.rows === 2, '再点一次 → 重新展开（2 行可见）', JSON.stringify(exp));
+    check(!/collapsed/.test(exp.cls) && exp.rows === 1, '再点一次 → 重新展开（今天到期 1 行可见）', JSON.stringify(exp));
     check(errs.length === 0, '主流程无 JS 异常', errs.slice(0, 2).join(' | ') || '0 条');
     await ctx.close();
 
@@ -131,7 +143,7 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
       await p2.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
       await p2.evaluate(() => document.querySelector('.nav button[data-tab="stat"]').click()); await sleep(350);
       const m0 = await p2.evaluate(() => ({ rows: document.querySelectorAll('#unsettled-list .ug-row').length, more: document.querySelector('#unsettled-list .ug-more') ? document.querySelector('#unsettled-list .ug-more').textContent : '', sub: document.querySelector('#unsettled-list .ug-sub').textContent, meta: document.getElementById('unsettled-meta').textContent }));
-      check(m0.rows === 5 && m0.more === '展开全部 16 条' && m0.sub === '16 笔 · 合同 ¥0' && /另有 16 笔金额未定/.test(m0.meta), '16 条金额未定：默认只显示前 5 条 + 「展开全部 16 条」', JSON.stringify({ rows: m0.rows, more: m0.more }));
+      check(m0.rows === 5 && m0.more === '展开全部 16 条' && m0.sub === '16 笔 · 合同 ¥0' && /另有 16 笔金额未定/.test(m0.meta), '16 条金额未定（均为过去日期）：默认只显示前 5 条 + 「展开全部 16 条」', JSON.stringify({ rows: m0.rows, more: m0.more }));
       await p2.click('#unsettled-list .ug-more'); await sleep(300);
       const m1 = await p2.evaluate(() => ({ rows: document.querySelectorAll('#unsettled-list .ug-row').length, more: document.querySelector('#unsettled-list .ug-more') ? document.querySelector('#unsettled-list .ug-more').textContent : '' }));
       check(m1.rows === 16 && m1.more === '收起（只看前 5 条）', '点「展开全部」→ 16 行全显示，按钮变「收起（只看前 5 条）」', JSON.stringify(m1));
@@ -143,7 +155,7 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     }
 
     // ============ 5 · 空状态 ============
-    console.log('\n【5 · 空状态（无档期 / 全部已结清）】');
+    console.log('\n【5 · 空状态（无档期 / 全部已结清 / 只有未来未结）】');
     {
       const { ctx: c3, p: p3 } = await openPage(1280, 900, false);
       await p3.evaluate(() => { localStorage.clear(); }); await p3.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
@@ -158,26 +170,40 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
       await p4.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
       await p4.evaluate(() => document.querySelector('.nav button[data-tab="stat"]').click()); await sleep(320);
       const s1 = await p4.evaluate(() => ({ card: getComputedStyle(document.getElementById('unsettled-card')).display, empty: document.querySelector('#unsettled-list .ug-empty') ? document.querySelector('#unsettled-list .ug-empty').textContent : '', meta: document.getElementById('unsettled-meta').textContent, rows: document.querySelectorAll('#unsettled-list .ug-row').length }));
-      check(s1.card !== 'none' && s1.empty === '全部已结清，暂无未结账单' && s1.meta === '' && s1.rows === 0, '全部已结清：卡片仍在，显示「全部已结清，暂无未结账单」', s1.empty);
+      check(s1.card !== 'none' && s1.empty === '截至今天没有未结账单' && s1.meta === '' && s1.rows === 0, '全部已结清：卡片仍在，显示「截至今天没有未结账单」', s1.empty);
       await c4.close();
     }
+    {
+      const { ctx: c6, p: p6 } = await openPage(1280, 900, false);
+      await p6.evaluate((evs) => { localStorage.clear(); localStorage.setItem('wb_dangqi_events', JSON.stringify(evs)); }, [mk('fut', addDays(3), addDays(3), '未来客户', '未来项目', '拍摄', 5000)]);
+      await p6.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
+      await p6.evaluate(() => document.querySelector('.nav button[data-tab="stat"]').click()); await sleep(320);
+      const s2 = await p6.evaluate(() => ({ card: getComputedStyle(document.getElementById('unsettled-card')).display, empty: document.querySelector('#unsettled-list .ug-empty') ? document.querySelector('#unsettled-list .ug-empty').textContent : '', rows: document.querySelectorAll('#unsettled-list .ug-row').length, meta: document.getElementById('unsettled-meta').textContent }));
+      check(s2.card !== 'none' && s2.rows === 0 && s2.meta === '' && s2.empty === '截至今天没有未结账单', '只有未来未结档期：不显示任何行，卡片提示「截至今天没有未结账单」', JSON.stringify(s2));
+      await c6.close();
+    }
 
-    // ============ 6 · 手机端布局（390） ============
-    console.log('\n【6 · 手机端 390px 布局】');
+    // ============ 6 · 手机端布局（390 / 320） ============
+    console.log('\n【6 · 手机端布局：单行 日期·客户·金额·收款】');
     {
       const { ctx: c5, p: p5, errs: e5 } = await openPage(390, 844, true);
-      await p5.evaluate((evs) => { localStorage.clear(); localStorage.setItem('wb_dangqi_events', JSON.stringify(evs)); }, evs.slice(0, 6));
+      await p5.evaluate((evs) => { localStorage.clear(); localStorage.setItem('wb_dangqi_events', JSON.stringify(evs)); }, evs);
       await p5.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
       await p5.evaluate(() => document.querySelector('.nav button[data-tab="stat"]').click()); await sleep(350);
       const mo = await p5.evaluate(() => {
         document.getElementById('unsettled-card').scrollIntoView({ block: 'start' });
         const rows = Array.from(document.querySelectorAll('#unsettled-list .ug-row'));
-        const btns = rows.map((r) => r.querySelector('.ug-collect').getBoundingClientRect());
-        const r0 = rows[0].getBoundingClientRect();
-        return { n: rows.length, btnW: Math.round(btns[0].width), btnH: Math.round(btns[0].height), rowH: Math.round(r0.height), rowW: Math.round(r0.width), overflow: document.documentElement.scrollWidth > window.innerWidth + 1, wrapDisp: getComputedStyle(rows[0]).flexWrap };
+        const r0 = rows[0], cs = getComputedStyle(r0);
+        const btn = r0.querySelector('.ug-collect').getBoundingClientRect();
+        const l1 = r0.getBoundingClientRect();
+        const cl = r0.querySelector('.ug-client');
+        return { n: rows.length, btnW: Math.round(btn.width), btnH: Math.round(btn.height), rowH: Math.round(l1.height), disp: cs.display, cols: cs.gridTemplateColumns.split(' ').length, overflow: document.documentElement.scrollWidth > window.innerWidth + 1, ellipsis: getComputedStyle(cl).textOverflow + '/' + getComputedStyle(cl).whiteSpace };
       });
-      check(!mo.overflow && mo.n === 6 && mo.wrapDisp === 'wrap', '手机端：无横向溢出，行内换行（6 条全部列出）', JSON.stringify({ overflow: mo.overflow, wrap: mo.wrapDisp, n: mo.n }));
-      check(mo.btnW >= 300 && mo.btnH >= 40 && mo.rowH >= 100, '手机端「收款」按钮为通栏大按钮（宽 ' + mo.btnW + 'px、高 ' + mo.btnH + 'px），行高 ' + mo.rowH + 'px', '');
+      check(!mo.overflow && mo.n === 5 && mo.disp === 'grid' && mo.cols === 4, '手机端 390：单行 4 列（日期/客户/金额/收款），无横向溢出（5 条）', JSON.stringify({ overflow: mo.overflow, disp: mo.disp, cols: mo.cols, n: mo.n }));
+      check(mo.btnH >= 40 && mo.btnW >= 40 && mo.btnW <= 90 && mo.rowH <= 72 && /ellipsis\/nowrap/.test(mo.ellipsis), '收款按钮 ' + mo.btnW + '×' + mo.btnH + 'px，行高 ' + mo.rowH + 'px，客户名过长省略号', mo.ellipsis);
+      await p5.setViewport({ width: 320, height: 700, isMobile: true, hasTouch: true }); await sleep(300);
+      const mo2 = await p5.evaluate(() => { const r = document.querySelector('#unsettled-list .ug-row'); const b = r.querySelector('.ug-collect').getBoundingClientRect(); return { overflow: document.documentElement.scrollWidth > window.innerWidth + 1, btnH: Math.round(b.height), rowH: Math.round(r.getBoundingClientRect().height) }; });
+      check(!mo2.overflow && mo2.btnH >= 40 && mo2.rowH <= 72, '手机端 320：仍单行无横向溢出，按钮高 ' + mo2.btnH + 'px', JSON.stringify(mo2));
       check(e5.length === 0, '手机端无 JS 异常', '');
       await c5.close();
     }
