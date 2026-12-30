@@ -42,13 +42,11 @@
   }
   // HTML 金额：¥ 符号用 <span class="cur"> 略缩小一号，数字更突出（仅用于 innerHTML 场景）
   function fmtMoney(n){ return '<span class="cur">¥</span>'+fmtMoneyText(n).slice(1); }
-  // 客户缩略名（日历角标用）：去掉称谓后缀后取前 2 个字（王女士→王，欧阳女士→欧阳，星河文化传媒→星河）
+  // 客户缩略名（日历角标用）：取客户名前 3 个字（王女士→王女士，星河文化传媒→星河文，欧阳娜娜女士→欧阳娜）
   function abbrClient(name){
     var s=String(name==null?'':name).replace(/\s+/g,'');
     if(!s)return '未名';
-    var m=s.match(/^(.{1,2}?)(女士|先生|小姐|老师|师傅|老板|经理|总监|总)$/);
-    if(m)s=m[1];
-    return s.slice(0,2);
+    return s.slice(0,3);
   }
   function fmtDateShort(s){
     // 走 normDate 归一化：脏数据（null/缺失/非法）不再抛 TypeError 中断整页渲染
@@ -2220,9 +2218,9 @@
     window.addEventListener('offline',updateOfflineBar);
     updateOfflineBar();
     // 版本标识（排查「是不是旧缓存」：控制台 & 备份区底部都有）
-    console.info('[档期记录工作台] 前端版本 v17 · 缓存 dangqi-shell-v17');
-    document.documentElement.setAttribute('data-app-ver', 'v17');
-    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v17 · 缓存 dangqi-shell-v17';
+    console.info('[档期记录工作台] 前端版本 v18 · 缓存 dangqi-shell-v18');
+    document.documentElement.setAttribute('data-app-ver', 'v18');
+    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v18 · 缓存 dangqi-shell-v18';
   }
   init();
 })();

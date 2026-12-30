@@ -49,6 +49,9 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
       };
     });
     check(s.hasModeBtn === false, '已移除「农历/公历」切换按钮（双显常驻）', '');
+    const tags = await page.evaluate((evDay, today) => { const g = (d) => { const c = document.querySelector(`.cell[data-date="${d}"]:not(.other)`); const t = c && c.querySelector('.cust-tag'); return t ? t.textContent : ''; }; return { today: g(today), ev: g(evDay) }; }, EV_DAY, TODAY);
+    const seg = (t) => t.replace(/…$/, '').split('/');
+    check(tags.today === '王女士' && tags.ev === '星河文/欧阳娜' && seg(tags.today).every((x) => x.length <= 3) && seg(tags.ev).every((x) => x.length <= 3), '客户角标改为前 3 字：「' + tags.today + '」「' + tags.ev + '」', JSON.stringify(tags));
     check(s.allBoth && s.cellCount >= 28, '所有 ' + s.cellCount + ' 个日期格同时显示公历数字 + 农历小字', '');
     check(s.todayNum === TODAY_DAY, '公历数字仍是原字号日期（今天 = ' + TODAY_DAY + '）', s.todayNum);
 

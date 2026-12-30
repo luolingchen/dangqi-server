@@ -176,7 +176,7 @@ async function scenarioCore(browser) {
     return { n: evs.length, ne: ne && { date: ne.date, dueDate: ne.dueDate, amount: ne.amount }, tag: cell ? (cell.querySelector('.cust-tag') || {}).textContent : null, tagTitle: cell && cell.querySelector('.cust-tag') ? cell.querySelector('.cust-tag').getAttribute('title') : null, form: getComputedStyle(document.getElementById('form-mask')).display };
   }, conflictDate);
   check(afterOk.n === before + 1 && afterOk.ne && afterOk.ne.date === conflictDate && afterOk.ne.dueDate === conflictDate, '确认后照常保存（1 条新档期，日期/回款日正确）', JSON.stringify(afterOk.ne));
-  check(afterOk.tag === '今日/冲突', '日历该日角标显示客户缩略名「今日/冲突」（不显示档期数字）', afterOk.tag);
+  check(afterOk.tag === '今日客/冲突客', '日历该日角标显示客户缩略名（取前 3 字）「今日客/冲突客」（不显示档期数字）', afterOk.tag);
   check(/今日客户/.test(afterOk.tagTitle || '') && /冲突客户/.test(afterOk.tagTitle || ''), '角标 title 含完整客户名单', afterOk.tagTitle);
 
   // --- 编辑改日期：回款日自动跟随 + 手动改回款日 ---
@@ -214,7 +214,7 @@ async function scenarioCore(browser) {
     return { oldTag: c ? ((c.querySelector('.cust-tag') || {}).textContent || null) : 'no-cell', todayTag: t ? (t.querySelector('.cust-tag') || {}).textContent : null };
   }, o1Date, TODAY);
   check(cellAfter.oldTag === null, '旧日期格角标消失（该日已无档期，改期后日历同步）', JSON.stringify(cellAfter));
-  check(cellAfter.todayTag === '今日/冲突', '今天格角标仍为「今日/冲突」（原 t1 + 冲突新建）', cellAfter.todayTag);
+  check(cellAfter.todayTag === '今日客/冲突客', '今天格角标仍为「今日客/冲突客」（原 t1 + 冲突新建，各取前 3 字）', cellAfter.todayTag);
 
   // --- 编辑已有档期（该日只有它自己）不自我误报冲突 ---
   await page.evaluate(() => { const b = document.querySelector('#ledger-cards [data-edit="f1"]'); b.closest('.lg-card').querySelector('.lg-head').click(); });
@@ -365,7 +365,7 @@ async function scenarioServerSync(browser) {
     const cell = document.querySelector(`.cell[data-date="${d}"]:not(.other)`);
     return { ids: JSON.parse(localStorage.getItem('wb_dangqi_events') || '[]').map(e => e.id), tag: cell ? (cell.querySelector('.cust-tag') || {}).textContent : null, status: document.getElementById('cloud-status').textContent };
   }, remoteDate);
-  check(aAfter.ids.includes('rem') && aAfter.tag === '远端', 'A 端「立即同步」后拿到 B 的档期并刷新界面（角标显示「远端」）', JSON.stringify(aAfter));
+  check(aAfter.ids.includes('rem') && aAfter.tag === '远端客', 'A 端「立即同步」后拿到 B 的档期并刷新界面（角标显示「远端客」，取前 3 字）', JSON.stringify(aAfter));
 
   // --- 回收站跨端：B 删除 rem → A 同步后在自己回收站看到 → A 恢复 → 两端都恢复 ---
   await A.evaluate(() => document.querySelector('#cloud-close').click()); await sleep(200);

@@ -52,7 +52,7 @@ Supabase Storage：<SUPABASE_PREFIX>/<userId>/data.json = {schemaVersion:1, upda
 - 打印日程（月历右栏「打印日程」）：不再直接调 `window.print()`（微信/QQ 内置浏览器、部分手机壳会静默失效），改为先弹「打印预览」——A4 风格日程表（标题+本月汇总、7 列月历含农历与每天档期、本月档期明细、打印时间）；底部三个按钮：**打印 / 另存为 PDF**（仅打印预览里的 `.print-sheet`）、**导出图片**（Canvas 生成 1240px 宽高清 PNG，弹层内长按保存或下载，任何环境可用）、关闭。手机端预览为底部抽屉：格子里只显示公历+农历+「N 场」角标，完整信息看下方明细列表。
 - 防旧缓存（v12）：Service Worker 静态资源改为 **网络优先**（拿到就返回并更新缓存，断网才回退缓存；之前是缓存优先+后台更新，导致 `git pull` 后首次刷新仍跑旧 JS、必须点「立即刷新」才生效）；install 预缓存带 `cache:'reload'` 绕过 HTTP 缓存；入口 `index.html` 在 Caddy 也加 `Cache-Control: no-cache`；页面切到后台时静默激活等待中的新 SW；备份区底部显示「前端版本 v12 · 缓存 dangqi-shell-v12」（控制台同步打印），方便判断是否旧缓存。**注意：Caddyfile 改动的 no-cache 头需要 `cd deploy && docker compose restart caddy` 才对入口 HTML 生效，其余（SW 网络优先、版本号）拉取后普通刷新即可。** v13 再加固：`index.html` 里 css/js 引用带 `?v=13` 发版号（旧 Service Worker 按 URL 匹配缓存会直接穿透，拿新 HTML 即加载新 JS/CSS，手机端不必清缓存）；SW 静态请求用 `fetch(req,{cache:'no-cache'})` 并向缓存回退时 `ignoreSearch`；Caddy 对 `*.js`/`*.css` 也设 `no-cache`；备份区版本号显示「前端版本 v14 · 缓存 dangqi-shell-v14」（每次发版把 index.html 的 `?v=`、sw.js 的 CACHE、app.js 的版本号一起 +1）。
 - PWA 安装入口（醒目常驻）：页头标题右侧新增强调色实底「安装应用」按钮（手机端收起为 42px 下载图标按钮，320–390px 页头无溢出、标题单行），不随安装条「以后再说」隐藏，已安装 / 独立窗口（standalone）运行时自动隐藏，卸载后再次可安装时恢复。点击按环境自动处理：有 `beforeinstallprompt` → 调起系统安装框；iOS → 图文步骤弹窗；微信 / QQ 等内置浏览器 → 「右上角 … → 在浏览器打开」指引；HTTP 非安全上下文 → 提示需 HTTPS；其它桌面浏览器 → 手动安装步骤（地址栏安装图标 / 菜单）。原底部安装条保留（捕获安装事件后仍自动出现）。
-- 外观：三主题 `warm`（护眼米黄）/ `light`（纯白）/ `dark`（中性石墨黑，品牌琥珀金仅作强调色）；日历同格双显：上排公历数字（保持原字号居中：桌面 15px / 窄屏 13px）+ 下排农历小字（桌面 11px / 平板 10px / 手机 9px / 超窄 8px；`初一` 显示月份名如「冬月」「闰四月」并用强调色高亮，其余显示「初二…三十」）；悬停给「公历 YYYY-MM-DD · 农历 冬月初二」；手机端日期双行区统一下移让开右上角客户角标。
+- 外观：三主题 `warm`（护眼米黄）/ `light`（纯白）/ `dark`（中性石墨黑，品牌琥珀金仅作强调色）；日历同格双显：上排公历数字（保持原字号居中：桌面 15px / 窄屏 13px）+ 下排农历小字（桌面 11px / 平板 10px / 手机 9px / 超窄 8px；`初一` 显示月份名如「冬月」「闰四月」并用强调色高亮，其余显示「初二…三十」）；悬停给「公历 YYYY-MM-DD · 农历 冬月初二」；手机端日期双行区统一下移让开右上角客户角标。日历右上角**客户角标取客户名前 3 个字**（王女士→王女士、星河文化传媒→星河文、欧阳娜娜女士→欧阳娜；同日多个客户用 `/` 连接前两位、超过两位末尾加 `…`，title 给出完整客户+项目名单；手机端角标 9px 紧凑贴角，多客户时至少露出前 3 字 + 省略号；320–1100px 11 个宽度实测与日期双行区无重叠）。
 - 主库保存**不依赖** Supabase：Supabase 未配置/不可达时只在界面提示「镜像待同步」，主库照常可用；`/api/sync/status` 可查进度与上次错误。
 - 如何确认镜像完成：镜像成功后后端日志打印 `[mirror] 已同步 userId=… revision=N → dangqi-data/users/<uid>/data.json`；前端在 `pending` 期间每 2 秒轮询 `/api/sync/status`，成功后顶部徽标与弹窗自动从「镜像待同步」翻成「已同步」（失败重试期间放宽到 5 秒）。
 - 自启动/自动重启：Docker Compose 的 `api`、`caddy` 均配置 `restart: unless-stopped`（进程崩溃/容器退出自动拉起，Docker 服务随系统自启）；裸机 systemd 单元为 `Restart=always` + `WantedBy=multi-user.target`。
@@ -86,7 +86,7 @@ node tests/e2e/import.e2e.cjs         # 9 项
 node tests/e2e/dirty.e2e.cjs          # 7 项
 node tests/e2e/pwa.e2e.cjs            # 11 项（Service Worker / 预缓存 / 断网刷新 / 断网录单）
 node tests/e2e/pwa-guide.e2e.cjs      # 18 项（安装引导：Chrome prompt / iOS 步骤 / 免打扰 / standalone；更新提示：waiting SW → 立即刷新）
-node tests/e2e/lunar.e2e.cjs          # 10 项（同格双显：公历大字+农历小字、初一月份名、11 个视口宽度布局实测无重叠）
+node tests/e2e/lunar.e2e.cjs          # 11 项（同格双显：公历大字+农历小字、初一月份名、客户角标前 3 字、11 个视口宽度布局实测无重叠）
 node tests/e2e/ui-batch.e2e.cjs       # 34 项（双栏 Dashboard / Bottom Sheet / 筛选 chips+合计 / 空状态 / 日期滚轮带农历 / 表单两列+实时小结 / 主题 auto / 打印）
 node tests/e2e/ui-polish.e2e.cjs      # 30 项（统计分层+环比 / 图表悬停提示 / 月历悬停浮卡 / 台账扫读+逾期 / 抽屉汇总 / aria 与 focus-visible / 离线提示条）
 node tests/e2e/ui-final.e2e.cjs       # 21 项（¥ 符号缩小 / 柱状图口径切换+记忆 / 触控热区 ≥ 40px 全量实测）

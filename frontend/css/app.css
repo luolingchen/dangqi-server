@@ -519,12 +519,13 @@
   /* 小屏（≤420px，手机）：角标压扁贴顶（底边 y≈13）；日期双行区整体统一下移（所有格子一致的 padding-top，行内日期对齐），
      既让开右上角角标，又保持「公历 13px + 农历 9px」同格居中 */
   @media(max-width:420px){
-    .cell .cust-tag{top:2px;right:2px;font-size:10px;line-height:10px;padding:0 2px;}
+    /* 角标 3 字后略宽：字号 9px、内边距 2px、贴顶 1px，宽度约 29px（多客户「星河文…」也能露出 3 字），与日期区间距更宽 */
+    .cell .cust-tag{top:1px;right:1px;max-width:calc(100% - 2px);font-size:9px;line-height:11px;padding:0 2px;}
     .cell{padding:14px 3px 2px;}
     .cell .cell-date{gap:0;}
     .cell .lunar-txt{font-size:9px;line-height:1;}
   }
-  /* 窄屏（≤360px，格子 ≤40px）：角标再略收一档（9px 字 / 8px 行高），农历 8px */
+  /* 窄屏（≤360px，格子 ≤40px）：角标再略收一档（9px 字 / 8px 行高 / 1px 内边距），农历 8px */
   @media(max-width:360px){
     .cell .cust-tag{top:1px;right:1px;font-size:9px;line-height:8px;padding:0 1px;}
     .cell{padding:10px 2px 2px;}
