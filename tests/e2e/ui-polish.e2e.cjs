@@ -73,6 +73,8 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     const svgInfo = await page.evaluate(() => { const g = (s) => { const el = document.querySelector(s); return el ? { role: el.getAttribute('role'), aria: el.getAttribute('aria-label') || '' } : null; }; return { c: g('#chart svg'), m: g('#month-counts svg'), tips: document.querySelectorAll('#chart [data-tip], #month-counts [data-tip], #top-clients [data-tip]').length }; });
     check(!!svgInfo.c && svgInfo.c.role === 'img' && /全年合同 ¥/.test(svgInfo.c.aria), '合同额柱状图 role=img + aria-label 含全年合同合计', svgInfo.c && svgInfo.c.aria);
     check(!!svgInfo.m && svgInfo.m.role === 'img' && /全年共 \d+ 单/.test(svgInfo.m.aria), '每月单数柱状图 role=img + aria-label 含全年单数', svgInfo.m && svgInfo.m.aria);
+    // 统计页顶部有「未结账单」卡片，柱状图可能被推到首屏以下 → 先滚动到可见区域再取坐标悬停
+    await page.evaluate(() => document.getElementById('chart').scrollIntoView({ block: 'center' })); await sleep(250);
     const curMonthTip = await page.evaluate((M) => { const el = document.querySelector('#chart [data-tip]'); const all = Array.from(document.querySelectorAll('#chart [data-tip]')); const hit = all[M - 1]; const r = hit.getBoundingClientRect(); return { tip: hit.getAttribute('data-tip'), r: { x: r.x, y: r.y, w: r.width, h: r.height } }; }, M);
     await page.mouse.move(curMonthTip.r.x + curMonthTip.r.w / 2, curMonthTip.r.y + curMonthTip.r.h / 2); await sleep(200);
     const ct = await page.evaluate(() => { const t = document.getElementById('chart-tip'); return { hidden: t.hidden, txt: t.textContent }; });

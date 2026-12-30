@@ -516,6 +516,95 @@
     document.querySelectorAll('#panel-stat .chart-card').forEach(function(c){ c.style.display=hasData?'':'none'; });
     renderChart();
     renderMonthCounts();
+    renderUnsettled();
+  }
+
+  // ---------- 未结账单（统计页：跨全部年份列出所有未收齐档期，含合同金额 0 的「金额未定」） ----------
+  var ugCollapsed={over:false,soon:false,tbd:false}, ugExpanded={over:false,soon:false,tbd:false};
+  var UG_PREVIEW=5, UG_COLLAPSE_AFTER=15;
+  function renderUnsettled(){
+    var card=document.getElementById('unsettled-card'); if(!card) return;
+    var box=document.getElementById('unsettled-list'), meta=document.getElementById('unsettled-meta');
+    if(!events.length){ card.style.display='none'; box.innerHTML=''; if(meta) meta.textContent=''; return; }
+    card.style.display='';
+    var t=todayStr(), td=parseDate(t);
+    var over=[],soon=[],tbd=[];
+    events.forEach(function(e){
+      if(!needsCollect(e)) return;              // 已收齐不列
+      if(remaining(e)<=0){ tbd.push(e); return; } // 合同金额 0 的待收款 → 金额未定
+      if(dueDateOf(e)<t) over.push(e); else soon.push(e);
+    });
+    over.sort(function(a,b){ return overdueDays(b)-overdueDays(a); });
+    soon.sort(function(a,b){ var da=dueDateOf(a), db=dueDateOf(b); return da<db?-1:(da>db?1:0); });
+    tbd.sort(function(a,b){ return normDate(a.date)<normDate(b.date)?-1:(normDate(a.date)>normDate(b.date)?1:0); });
+    var sumOver=0,sumSoon=0;
+    over.forEach(function(e){sumOver+=remaining(e);});
+    soon.forEach(function(e){sumSoon+=remaining(e);});
+    var cnt=over.length+soon.length+tbd.length;
+    if(!cnt){
+      meta.textContent='';
+      box.innerHTML='<div class="ug-empty">全部已结清，暂无未结账单</div>';
+      return;
+    }
+    meta.textContent='共 '+cnt+' 笔 · 待收 '+fmtMoneyText(sumOver+sumSoon)+(tbd.length?' · 另有 '+tbd.length+' 笔金额未定':'');
+    function md(d){ return d?d.slice(5)+' '+weekdayOf(d):'—'; }
+    function rowHtml(e,kind){
+      var dd=normDate(e.date), due=dueDateOf(e), rec=received(e), rem=remaining(e);
+      var tag='';
+      if(kind==='over') tag='<span class="ug-tag over">逾期 '+overdueDays(e)+' 天</span>';
+      else if(kind==='soon'){ var diff=Math.round((parseDate(due)-td)/86400000); tag='<span class="ug-tag soon">'+(diff<=0?'今天到期':(diff+' 天后到期'))+'</span>'; }
+      else tag='<span class="ug-tag tbd">金额未定</span>';
+      var headDate=(kind==='tbd')?dd:due;      // 有金额的看回款日；金额未定看档期日期
+      var dateSpans='<span>档期 '+fmtDateShort(dd)+'</span>'+(due&&due!==dd?'<span>回款 '+fmtDateShort(due)+'</span>':'');
+      var money = kind==='tbd'
+        ? '<span class="ug-money ug-tbd-note">合同金额未填（待补录）</span><span class="ug-money">已收 <b>'+fmtMoney(rec)+'</b></span>'
+        : '<span class="ug-money">合同 <b>'+fmtMoney(e.amount)+'</b></span><span class="ug-money">已收 <b>'+fmtMoney(rec)+'</b></span><span class="ug-money c-amber">待收 <b>'+fmtMoney(rem)+'</b></span>';
+      var aria='编辑 '+e.client+' '+e.project+(kind==='tbd'?'（金额未定）':'');
+      return '<div class="ug-row" data-uid="'+e.id+'" tabindex="0" role="button" aria-label="'+esc(aria)+'">'+
+        '<div class="ug-main">'+
+          '<div class="ug-line1"><span class="ug-date">'+md(headDate)+'</span>'+tag+
+            '<span class="ug-proj">'+esc(e.project)+'</span><span class="ug-client">'+esc(e.client)+'</span>'+
+            (e.category?'<span class="cat-chip">'+esc(e.category)+'</span>':'')+'</div>'+
+          '<div class="ug-line2">'+dateSpans+money+'</div>'+
+        '</div>'+
+        '<button class="ug-collect" type="button" data-ug-collect="'+e.id+'">收款</button>'+
+      '</div>';
+    }
+    function groupHtml(key,name,dotCls,list,sub){
+      var collapsed=!!ugCollapsed[key];
+      var expanded=!!ugExpanded[key];
+      var showAll=list.length<=UG_COLLAPSE_AFTER;
+      var limit=(showAll||expanded)?list.length:UG_PREVIEW;
+      var rows=list.slice(0,limit).map(function(e){return rowHtml(e,key);}).join('');
+      var more='';
+      if(!showAll) more='<button class="ug-more" type="button" data-ug-more="'+key+'">'+(expanded?'收起（只看前 '+UG_PREVIEW+' 条）':'展开全部 '+list.length+' 条')+'</button>';
+      return '<div class="ug-group'+(collapsed?' collapsed':'')+'" data-ug-group-wrap="'+key+'">'+
+        '<button class="ug-head" type="button" data-ug-group="'+key+'" aria-expanded="'+(collapsed?'false':'true')+'">'+
+          '<span class="ug-dot '+dotCls+'"></span><span class="ug-name">'+name+'</span><span class="ug-sub">'+sub+'</span>'+
+          '<svg class="ug-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'+
+        '</button>'+
+        '<div class="ug-body">'+rows+more+'</div>'+
+      '</div>';
+    }
+    var html='';
+    if(over.length) html+=groupHtml('over','已逾期','over',over,over.length+' 笔 · 待收 '+fmtMoneyText(sumOver));
+    if(soon.length) html+=groupHtml('soon','待收款','soon',soon,soon.length+' 笔 · 待收 '+fmtMoneyText(sumSoon));
+    if(tbd.length) html+=groupHtml('tbd','金额未定','tbd',tbd,tbd.length+' 笔 · 合同 ¥0');
+    box.innerHTML=html;
+    box.querySelectorAll('[data-ug-group]').forEach(function(b){
+      b.onclick=function(){ var k=b.getAttribute('data-ug-group'); ugCollapsed[k]=!ugCollapsed[k]; renderUnsettled(); };
+    });
+    box.querySelectorAll('[data-ug-more]').forEach(function(b){
+      b.onclick=function(ev){ ev.stopPropagation(); var k=b.getAttribute('data-ug-more'); ugExpanded[k]=!ugExpanded[k]; renderUnsettled(); };
+    });
+    box.querySelectorAll('.ug-row').forEach(function(row){
+      var id=row.getAttribute('data-uid');
+      row.onclick=function(){ openForm(id); };
+      row.onkeydown=function(ev){ if(ev.key==='Enter'||ev.key===' '){ ev.preventDefault(); openForm(id); } };
+    });
+    box.querySelectorAll('[data-ug-collect]').forEach(function(b){
+      b.onclick=function(ev){ ev.stopPropagation(); openCollect(b.getAttribute('data-ug-collect')); };
+    });
   }
   function renderMonthCounts(){
     var data=[]; var max=0;
@@ -2052,9 +2141,9 @@
     window.addEventListener('offline',updateOfflineBar);
     updateOfflineBar();
     // 版本标识（排查「是不是旧缓存」：控制台 & 备份区底部都有）
-    console.info('[档期记录工作台] 前端版本 v13 · 缓存 dangqi-shell-v13');
-    document.documentElement.setAttribute('data-app-ver', 'v13');
-    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v13 · 缓存 dangqi-shell-v13';
+    console.info('[档期记录工作台] 前端版本 v14 · 缓存 dangqi-shell-v14');
+    document.documentElement.setAttribute('data-app-ver', 'v14');
+    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v14 · 缓存 dangqi-shell-v14';
   }
   init();
 })();

@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="档期">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="css/app.css?v=13">
+<link rel="stylesheet" href="css/app.css?v=14">
 
 <script>
   // 主题三态：warm（护眼米黄）/ light（纯白）/ dark（真暗色）
@@ -214,6 +214,14 @@
       <button class="btn primary" type="button" data-empty-new>＋ 新建第一条档期</button>
     </div>
     <div class="stats-grid" id="stats-grid"></div>
+    <!-- 未结账单：跨全部年份列出所有未收齐的档期（含合同金额 0 的「金额未定」） -->
+    <div class="chart-card" id="unsettled-card">
+      <div class="chart-head">
+        <div class="unsettled-title">未结账单 <span class="unsettled-meta" id="unsettled-meta"></span></div>
+        <span class="unsettled-scope" title="不受右上角统计年份影响，列出全部年份的未结档期">全部年份</span>
+      </div>
+      <div id="unsettled-list"></div>
+    </div>
     <div class="chart-card">
       <div class="chart-head">
         <div style="font-size:var(--fs-base);font-weight:var(--fw-bold);" id="chart-title">当年按月收入</div>
@@ -568,10 +576,10 @@
 <div class="cal-tip" id="cal-tip" hidden></div>
 <div class="chart-tip" id="chart-tip" hidden></div>
 
-<!-- 资源带 ?v=13：发版号变化时 URL 随之变化，可穿透旧 Service Worker / HTTP 缓存，避免「拉了新代码页面还是旧的」 -->
-<script src="js/merge.js?v=13"></script>
-<script src="js/api.js?v=13"></script>
-<script src="js/app.js?v=13"></script>
-<script src="js/pwa.js?v=13"></script>
+<!-- 资源带 ?v=14：发版号变化时 URL 随之变化，可穿透旧 Service Worker / HTTP 缓存，避免「拉了新代码页面还是旧的」 -->
+<script src="js/merge.js?v=14"></script>
+<script src="js/api.js?v=14"></script>
+<script src="js/app.js?v=14"></script>
+<script src="js/pwa.js?v=14"></script>
 </body>
 </html>
