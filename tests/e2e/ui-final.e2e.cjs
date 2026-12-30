@@ -29,10 +29,13 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     const iso = new Date().toISOString();
     const pmd = (() => { const d = new Date(Y, M - 2, 5); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); })();
     const mk = (id, date, due, client, project, cat, amount, pay, note) => ({ id, date, dueDate: due, client, project, category: cat, amount, payments: pay ? [{ amount: pay, date }] : [], note: note || '', createdAt: iso, updatedAt: iso });
+    // 同月安全锚点：本月最后一天放 2 条待收（f2/f3），本月 2 号放已收齐（f1），避免 rel(2) 在月末跨到下月
+    const anchorDay = Y + '-' + M + '-' + pad(new Date(Y, M, 0).getDate());
+    const settledDay = Y + '-' + M + '-02';
     const evs = [
-      mk('f1', rel(-3), rel(-3), '王女士', '婚礼跟拍', '拍摄', 12000, 12000, ''),
-      mk('f2', rel(2), rel(-5), '星河文化传媒', '品牌发布会', '会议', 8000, 0, ''),
-      mk('f3', rel(2), rel(2), '李先生', '宝宝宴', '拍摄', 3000, 0, ''),
+      mk('f1', settledDay, settledDay, '王女士', '婚礼跟拍', '拍摄', 12000, 12000, ''),
+      mk('f2', anchorDay, rel(-5), '星河文化传媒', '品牌发布会', '会议', 8000, 0, ''),
+      mk('f3', anchorDay, anchorDay, '李先生', '宝宝宴', '拍摄', 3000, 0, ''),
       mk('f4', pmd, pmd, '晨溪宴', '寿宴', '拍摄', 5000, 5000, ''),
     ];
     const trashSeed = [Object.assign({}, mk('f9', rel(-9), rel(-9), '旧客户', '已删档期', '拍摄', 900, 0, ''), { deletedAt: Date.now() })];

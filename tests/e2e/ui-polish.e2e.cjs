@@ -33,14 +33,18 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     const iso = new Date().toISOString();
     const fmtLocal = (s) => { const d = new Date(s); const p2 = (n) => (n < 10 ? '0' : '') + n; return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
     const addedExpect = fmtLocal(iso);
-    // e1 本月-3天 收齐 12000；e2 本月+2天 待收（约定回款日 5 天前 → 逾期 5 天）8000；e3 同日+2天 待收 3000；e4 上月-3天 收齐 5000（用于环比）
+    // 种子日期全部落在「当前月」内（避免月末/年末执行时 +2 天跑到下月导致月历里看不到）：
+    // p1 本月 02 日 收齐 12000；p2 本月最后一天 待收（约定回款日 = 今天-5 天 → 逾期 5 天）8000；p3 同一天 待收 3000；p4 上月 05 日 收齐 5000（用于环比）
     const prevMonthDay = (() => { const d = new Date(Y, M - 1 - 1, 5); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); })();
-    const od = (n) => rel(n); // 逾期回款日
+    const od = (n) => rel(n); // 逾期回款日（相对今天，可跨月，不影响逾期天数）
+    const lastDayNum = new Date(Y, M, 0).getDate();
+    const anchorDay = Y + '-' + M + '-' + pad(lastDayNum);   // 本月最后一天（若今天正好是最后一天也没关系）
+    const settledDay = Y + '-' + M + '-02';                   // 本月 2 号（与最后一天必不同）
     const mk = (id, date, due, client, project, cat, amount, pay, note) => ({ id, date, dueDate: due, client, project, category: cat, amount, payments: pay ? [{ amount: pay, date }] : [], note: note || '', createdAt: iso, updatedAt: iso });
     const evs = [
-      mk('p1', rel(-3), rel(-3), '王女士', '婚礼跟拍', '拍摄', 12000, 12000, '含三机位'),
-      mk('p2', rel(2), od(-5), '星河文化传媒', '品牌发布会', '会议', 8000, 0, '需要提前踩点 · 搭背景板'),
-      mk('p3', rel(2), rel(2), '李先生', '宝宝宴', '拍摄', 3000, 0, ''),
+      mk('p1', settledDay, settledDay, '王女士', '婚礼跟拍', '拍摄', 12000, 12000, '含三机位'),
+      mk('p2', anchorDay, od(-5), '星河文化传媒', '品牌发布会', '会议', 8000, 0, '需要提前踩点 · 搭背景板'),
+      mk('p3', anchorDay, anchorDay, '李先生', '宝宝宴', '拍摄', 3000, 0, ''),
       mk('p4', prevMonthDay, prevMonthDay, '晨溪宴', '寿宴', '拍摄', 5000, 5000, ''),
     ];
     await page.evaluate((evs, cat) => {

@@ -127,16 +127,17 @@ test('migrateEvent：补齐 payments / isSettled / dueDate（旧数据回退拍�
   assert.equal(e2.dueDate, '2026-08-20');
 });
 
-test('收款口径谓词：0 金额且无收款 → noCollect，不算待收/逾期；0 金额但有收款 → 已收齐', () => {
+test('收款口径谓词：0 金额且无收款 → 待收款（needsCollect）；收到任意金额 → 已收齐；noCollect 已移除', () => {
   const z = { amount: 0, payments: [] };
-  assert.equal(M.noCollect(z), true);
-  assert.equal(M.needsCollect(z), false);
-  assert.equal(M.isFullySettled(z), false);   // 不改 isFullySettled 语义
+  assert.equal(M.noCollect, undefined);
+  assert.equal(M.needsCollect(z), true);      // 合同金额 0 的新档期按「待收款」处理
+  assert.equal(M.isFullySettled(z), false);
   const z2 = { amount: 0, payments: [{ amount: 1200, date: '2026-01-01' }] };
   assert.equal(M.isFullySettled(z2), true);
   assert.equal(M.needsCollect(z2), false);
   assert.equal(M.needsCollect({ amount: 6000, payments: [] }), true);
   assert.equal(M.needsCollect({ amount: 6000, payments: [{ amount: 6000 }] }), false);
+  assert.equal(M.needsCollect({ amount: 6000, payments: [{ amount: 2000 }] }), true);
 });
 
 test('schemaVersion 常量保持 1（云端存量都是 1，禁止升版）', () => {

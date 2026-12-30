@@ -39,8 +39,8 @@
   function received(e) { var s = 0; paymentsOf(e).forEach(function (p) { s += Number(p && p.amount) || 0; }); return s; }
   function remaining(e) { var a = Number(e && e.amount) || 0; return Math.max(0, a - received(e)); }
   function isFullySettled(e) { var a = Number(e && e.amount) || 0; if (a > 0) return received(e) >= a; return received(e) > 0; }
-  function noCollect(e) { return (Number(e && e.amount) || 0) <= 0 && received(e) <= 0; }
-  function needsCollect(e) { return !isFullySettled(e) && !noCollect(e); }
+  // 待收款口径：未收齐都算待收款（合同金额为 0 的新档期也按待收款，收到任意金额后即视为已收齐）
+  function needsCollect(e) { return !isFullySettled(e); }
   function lastPay(e) { var p = paymentsOf(e); return p.length ? p[p.length - 1] : null; }
 
   function migrateEvent(e) {
@@ -249,7 +249,6 @@
     received: received,
     remaining: remaining,
     isFullySettled: isFullySettled,
-    noCollect: noCollect,
     needsCollect: needsCollect,
     migrateEvent: migrateEvent,
     remoteTheme: remoteTheme,

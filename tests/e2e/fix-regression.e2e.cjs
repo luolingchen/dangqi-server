@@ -184,8 +184,8 @@ async function scenarioCore(browser) {
   await sleep(300);
   const lgBadges = await page.evaluate(() => Array.from(document.querySelectorAll('#ledger-cards .lg-card')).map(c => ({ t: c.querySelector('.lg-sub').textContent, b: c.querySelector('.badge-st').textContent, cls: c.querySelector('.badge-st').className, amt: c.querySelector('.lg-amt').className, sub: c.querySelector('.lg-amt-sub').className })));
   const lgFind = (name) => lgBadges.find(x => x.t.indexOf(name) >= 0) || {};
-  check(lgFind('搭班客户').b === '无需收款' && /\bu\b/.test(lgFind('搭班客户').cls || '') && /c-amber/.test(lgFind('搭班客户').amt || '') && /c-amber/.test(lgFind('搭班客户').sub || ''), '台账：合同金额 0 的档期 → 橙色（徽标/金额/副行）', JSON.stringify(lgFind('搭班客户')));
-  check(lgFind('今日客户').b === '待收' && /\bu\b/.test(lgFind('今日客户').cls || '') && /c-amber/.test(lgFind('今日客户').amt || ''), '台账：没有结款的档期 → 橙色（徽标/金额）', JSON.stringify(lgFind('今日客户')));
+  check(lgFind('搭班客户').b === '待收款' && /\bu\b/.test(lgFind('搭班客户').cls || '') && /c-amber/.test(lgFind('搭班客户').amt || '') && /c-amber/.test(lgFind('搭班客户').sub || ''), '台账：合同金额 0 的档期 → 「待收款」橙色（徽标/金额/副行）', JSON.stringify(lgFind('搭班客户')));
+  check(lgFind('今日客户').b === '待收款' && /\bu\b/.test(lgFind('今日客户').cls || '') && /c-amber/.test(lgFind('今日客户').amt || ''), '台账：没有结款的档期 → 「待收款」橙色（徽标/金额）', JSON.stringify(lgFind('今日客户')));
   check(lgFind('只收款客户').b === '已收齐' && /\bs\b/.test(lgFind('只收款客户').cls || '') && !/c-amber/.test(lgFind('只收款客户').amt || ''), '台账：已收齐档期仍为绿色（金额默认色）', JSON.stringify(lgFind('只收款客户')));
   // 台账行是折叠卡片：先展开对应卡片，再点编辑
   await page.evaluate(() => { const b = document.querySelector('#ledger-cards [data-edit="o1"]'); b.closest('.lg-card').querySelector('.lg-head').click(); });
@@ -297,7 +297,10 @@ async function scenarioServerSync(browser) {
   A.on('pageerror', e => errs.push('A:' + e.message)); B.on('pageerror', e => errs.push('B:' + e.message));
   for (const p of [A, B]) await p.setViewport({ width: 1000, height: 900 });
   const localEv = { id: 'loc', date: TODAY, dueDate: TODAY, client: '本机客户', project: '本机单', category: '拍摄', amount: 1000, payments: [], note: '', createdAt: new Date().toISOString(), updatedAt: '2026-01-01T00:00:00.000Z' };
-  const remoteDate = addDays(2);
+  // 跨端同步用「本月内的另一天」做远端档期日期（保证当前月历里能点到它）：上半月取月末，下半月取 1 号，必不等于今天
+  const _todayD = new Date();
+  const _dim = new Date(_todayD.getFullYear(), _todayD.getMonth() + 1, 0).getDate();
+  const remoteDate = fmt(new Date(_todayD.getFullYear(), _todayD.getMonth(), _todayD.getDate() <= 15 ? _dim : 1));
   const remoteEv = { id: 'rem', date: remoteDate, dueDate: remoteDate, client: '远端客户', project: '远端单', category: '拍摄', amount: 2000, payments: [], note: '', createdAt: new Date().toISOString(), updatedAt: '2026-12-31T00:00:00.000Z' };
 
   await A.goto(BASE + '/', { waitUntil: 'domcontentloaded' }); await sleep(300);

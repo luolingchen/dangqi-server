@@ -133,11 +133,21 @@
   function isFullySettled(e){var a=Number(e.amount)||0;if(a>0)return received(e)>=a;return received(e)>0;}
   function lastPay(e){var p=paymentsOf(e);return p.length?p[p.length-1]:null;}
   function settledAmt(e){return received(e);}
-  // 需要收款的档期：未收齐，且（合同金额>0 或 已收>0）。
-  // amount=0 且无收款（纯备注/搭班/免费帮忙）不算待收、不算逾期 —— 修「逾期假阳性」。
-  // 注意：不改 isFullySettled（爆炸半径 13 处），只在提醒/统计/徽标层用这个具名谓词。
-  function noCollect(e){return (Number(e.amount)||0)<=0 && received(e)<=0;}
-  function needsCollect(e){return !isFullySettled(e) && !noCollect(e);}
+  // 收款口径（2026-12 调整）：只要还没收齐都算「待收款」——新建档期合同金额为 0 时同样显示待收款，
+  // 后续在日历/台账/待办里点「收款」输入金额即可（0 金额档期收到任意金额后 isFullySettled 即为 true → 已收齐）。
+  function needsCollect(e){return !isFullySettled(e);}
+  // 状态短文案：已收齐 / 待收款
+  function statusText(e){return isFullySettled(e)?'已收齐':'待收款';}
+  // 带金额的待收文案（HTML）：未结且合同金额>0 → 「待收 ¥X」；合同金额为 0 → 「待收款」
+  function pendingShortText(e){
+    if(isFullySettled(e)) return '已收齐';
+    return remaining(e)>0 ? ('待收 '+fmtMoney(remaining(e))) : '待收款';
+  }
+  // 同上，纯文本版（Canvas / 属性 / 文本节点）
+  function pendingShortTextPlain(e){
+    if(isFullySettled(e)) return '已收齐';
+    return remaining(e)>0 ? ('待收 '+fmtMoneyText(remaining(e))) : '待收款';
+  }
   // 约定回款日：缺省（旧数据）回退到拍摄日，保证升级前后逾期口径一致
   function dueDateOf(e){return normDate(e.dueDate)||normDate(e.date)||'';}
   function migrateEvent(e){
@@ -233,7 +243,8 @@
     var td=parseDate(t);
     var over=[],tod=[],soon=[];
     events.forEach(function(e){
-      if(!needsCollect(e))return;                 // 已收齐 / 0 金额且无收款 → 不算待收、不算逾期
+      // 「今天要处理 / 临近未结」只统计有待收金额的档期：0 金额的待收款档期不按逾期/到期推送（需收款时到月历/台账里收）
+      if(!needsCollect(e) || remaining(e)<=0)return;
       var due=dueDateOf(e); if(!due)return;
       var d=parseDate(due);
       if(due<t) over.push(e);
@@ -331,9 +342,10 @@
       (dueDateOf(e)!==normDate(e.date)?'<div class="si-row"><span>约定回款日</span><b>'+dueDateOf(e)+'</b></div>':'')+
       '<div class="si-row"><span>合同金额</span><b class="c-amber">'+fmtMoney(e.amount)+'</b></div>'+
       '<div class="si-row"><span>已收</span><b class="c-green">'+fmtMoney(rec)+'</b></div>'+
-      '<div class="si-row"><span>待收</span><b class="c-amber">'+fmtMoney(rem)+'</b></div>';
+      '<div class="si-row"><span>待收</span><b class="c-amber">'+(rem>0?fmtMoney(rem):'待收款（金额未定）')+'</b></div>';
     var inp=document.getElementById('settle-amount-input');
     inp.value=(rem>0?rem:'');
+    inp.placeholder=rem>0?'0.00':'请输入本次收款金额';
     inp.classList.remove('invalid');
     document.getElementById('settle-amount-err').style.display='none';
     document.getElementById('settle-date-input').value=todayStr();
@@ -404,7 +416,7 @@
         (lu.label?('<span class="lunar-txt'+(lu.first?' lunar-first':'')+'">'+esc(lu.label)+'</span>'):'')+
         '</span>';
       if(evs){
-        // 只有「真正收齐」才标绿；合同金额为 0 且无收款、或尚有未结款的，一律按「有档期」暖橙色显示
+        // 只有「真正收齐」才标绿；合同金额为 0（待收款）或尚有未结款的，一律按「有档期」暖橙色显示
         var allSettled=evs.every(function(e){return isFullySettled(e);});
         cls+=(allSettled?' all-settled':' has-events');
         var dayAmt=0;
@@ -635,9 +647,9 @@
     document.querySelectorAll('#f-chips button').forEach(function(x){ var on=(x.getAttribute('data-fst')||'')===''; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on?'true':'false'); });
     renderLedger();
   }
-  // 逾期天数：仅对「待收」的档期计算，按约定回款日（没填则按档期日期），未到期返回 0
+  // 逾期天数：仅对「有明确待收金额」的档期计算，按约定回款日（没填则按档期日期），未到期返回 0
   function overdueDays(e){
-    if(!needsCollect(e)) return 0;
+    if(!needsCollect(e) || remaining(e)<=0) return 0;
     var due=normDate(e.dueDate)||normDate(e.date); if(!due) return 0;
     var t=todayStr(); if(due>=t) return 0;
     return Math.round((parseDate(t)-parseDate(due))/86400000);
@@ -652,7 +664,6 @@
       if(cat && e.category!==cat) return false;
       if(st==='settled' && !isFullySettled(e)) return false;
       if(st==='unsettled' && !needsCollect(e)) return false;
-      if(st==='nocollect' && !noCollect(e)) return false;
       if(yr && ''+parseDate(e.date).getFullYear()!==yr) return false;
       return true;
     });
@@ -669,10 +680,9 @@
     else{
       box.innerHTML=list.map(function(e){
         var settled=isFullySettled(e);
-        var noNeed=noCollect(e);
         var payCount=paymentsOf(e).length;
-        // 已收齐=绿；合同金额为 0（无需收款）与未结款=橙
-        var badge=settled?'<span class="badge-st s">已收齐</span>':'<span class="badge-st u">'+(noNeed?'无需收款':'待收')+'</span>';
+        // 已收齐=绿；待收款（含合同金额为 0）=橙
+        var badge=settled?'<span class="badge-st s">已收齐</span>':'<span class="badge-st u">待收款</span>';
         var dd=normDate(e.date);
         var p=dd?dd.split('-'):['','',''];
         var dayLabel=dd?(''+(+p[2])):'—';
@@ -693,7 +703,7 @@
             '<div class="lg-sub">'+esc(e.client)+' <span class="cat-chip">'+esc(e.category)+'</span></div></div>'+
             '<div class="lg-amt-wrap">'+
               '<div class="lg-amt'+(settled?'':' c-amber')+'">'+fmtMoney(e.amount)+'</div>'+
-              '<div class="lg-amt-sub '+(settled?'c-green':'c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收 '+rem+overdueTag))+'</div>'+
+              '<div class="lg-amt-sub '+(settled?'c-green':'c-amber')+'">'+pendingShortText(e)+(remaining(e)>0?overdueTag:'')+'</div>'+
             '</div>'+
             '<svg class="lg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'+
           '</div>'+
@@ -701,15 +711,15 @@
             '<div class="lg-grid">'+
               '<div class="lg-cell"><div class="lbl">合同金额</div><div class="val'+(settled?'':' c-amber')+'">'+fmtMoney(e.amount)+'</div></div>'+
               '<div class="lg-cell"><div class="lbl">已收</div><div class="val c-green">'+rec+'</div></div>'+
-              '<div class="lg-cell"><div class="lbl">待收</div><div class="val c-amber">'+(noNeed?'—':rem)+'</div></div>'+
-              '<div class="lg-cell"><div class="lbl">结账状态</div><div class="val'+(settled?'':' c-amber')+'">'+(settled?'已收齐':(noNeed?'无需收款':'待收'))+'</div></div>'+
+              '<div class="lg-cell"><div class="lbl">待收</div><div class="val c-amber">'+((settled||remaining(e)<=0)?'—':rem)+'</div></div>'+
+              '<div class="lg-cell"><div class="lbl">结账状态</div><div class="val'+(settled?'':' c-amber')+'">'+statusText(e)+'</div></div>'+
               ((normDate(e.dueDate)&&normDate(e.dueDate)!==dd)?'<div class="lg-cell"><div class="lbl">约定回款日</div><div class="val">'+normDate(e.dueDate)+overdueTag+'</div></div>':'')+
               (e.settleDate?'<div class="lg-cell"><div class="lbl">收齐日期</div><div class="val">'+e.settleDate+'</div></div>':'')+
               (fmtDateTime(e.createdAt)?'<div class="lg-cell"><div class="lbl">添加时间</div><div class="val">'+fmtDateTime(e.createdAt)+'</div></div>':'')+
               payCell+noteCell+
             '</div>'+
             '<div class="lg-acts">'+
-              (settled||noNeed?'':'<button class="collect" data-collect="'+e.id+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>收款</button>')+
+              (settled?'':'<button class="collect" data-collect="'+e.id+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>收款</button>')+
               '<button class="edit" data-edit="'+e.id+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4z"/></svg>编辑</button>'+
               '<button class="del" data-del="'+e.id+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>删除</button>'+
             '</div>'+
@@ -762,24 +772,24 @@
     var sumEl=document.getElementById('drawer-sum');
     if(sumEl){
       if(evs.length){
-        var sumT=0,sumU=0;
-        evs.forEach(function(e){ sumT+=Math.max(Number(e.amount)||0, received(e)); if(needsCollect(e)) sumU+=remaining(e); });
+        var sumT=0,sumU=0,pendN=0;
+        evs.forEach(function(e){ sumT+=Math.max(Number(e.amount)||0, received(e)); if(needsCollect(e)){sumU+=remaining(e);pendN++;} });
         sumEl.hidden=false;
-        sumEl.textContent=evs.length+' 场 · 合同 '+fmtMoneyText(sumT)+(sumU>0?' · 待收 '+fmtMoneyText(sumU):' · 已全部收齐');
+        sumEl.textContent=evs.length+' 场 · 合同 '+fmtMoneyText(sumT)+(sumU>0?' · 待收 '+fmtMoneyText(sumU):(pendN>0?' · 待收款 '+pendN+' 笔':' · 已全部收齐'));
       } else { sumEl.hidden=true; sumEl.textContent=''; }
     }
     var body=document.getElementById('drawer-body');
     var html='';
     if(evs.length){
       evs.forEach(function(e){
-        var rec=received(e), rem=remaining(e), full=isFullySettled(e), noNeed=noCollect(e);
+        var rec=received(e), rem=remaining(e), full=isFullySettled(e);
         var payLine= paymentsOf(e).length? ('<div class="de-meta">收款 '+(paymentsOf(e).map(function(p){return fmtMoney(p.amount)+'('+(p.date||'-')+')';}).join('、'))+'</div>') : '';
         var dueShow=normDate(e.dueDate)&&normDate(e.dueDate)!==normDate(e.date)?('<span>约定回款：'+normDate(e.dueDate)+'</span>'):'';
         html+='<div class="day-ev">'+
           '<div class="de-top"><div><div class="de-title">'+esc(e.project)+'</div><div class="de-client">'+esc(e.client)+'</div></div>'+
-          '<span class="badge-st '+(full?'s':'u')+'">'+(full?'已收齐':(noNeed?'无需收款':'待收'))+'</span></div>'+
+          '<span class="badge-st '+(full?'s':'u')+'">'+statusText(e)+'</span></div>'+
           '<div class="de-meta"><span>类型：'+esc(e.category)+'</span><span>合同金额：'+fmtMoney(e.amount)+'</span>'+
-          '<span class="c-green">已收：'+fmtMoney(rec)+'</span>'+(needsCollect(e)?'<span class="c-amber">待收：'+fmtMoney(rem)+'</span>':'')+'</div>'+
+          '<span class="c-green">已收：'+fmtMoney(rec)+'</span>'+(needsCollect(e)&&rem>0?'<span class="c-amber">待收：'+fmtMoney(rem)+'</span>':'')+'</div>'+
           (dueShow?'<div class="de-meta">'+dueShow+'</div>':'')+
           payLine+
           (e.settleDate?'<div class="de-meta">收齐日：'+e.settleDate+'</div>':'')+
@@ -918,8 +928,8 @@
     if(sum){
       var badge, cls;
       if(amt>0 && rec>=amt){ badge='已收齐'; cls='s'; }
-      else if(amt<=0 && rec<=0){ badge='无需收款'; cls='u'; }
-      else { badge='待收'; cls='u'; }
+      else if(amt<=0 && rec>0){ badge='已收齐'; cls='s'; }
+      else { badge='待收款'; cls='u'; }
       sum.innerHTML='<span>已收 <b class="c-green">'+fmtMoney(rec)+'</b></span><span>·</span><span>待收 <b class="'+(rem>0?'c-amber':'')+'">'+fmtMoney(rem)+'</b></span><span class="fs-badge '+cls+'">'+badge+'</span>';
     }
   }
@@ -1158,7 +1168,7 @@
     });
     list.sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0);});
     var rows=[['日期','约定回款日','客户','项目','类型','合同金额','已收金额','待收金额','收款笔数','结账状态','收齐日期','备注']];
-    list.forEach(function(e){rows.push([e.date,dueDateOf(e),e.client,e.project,e.category,e.amount,received(e),remaining(e),paymentsOf(e).length,(isFullySettled(e)?'已收齐':(noCollect(e)?'无需收款':'待收')),(isFullySettled(e)?(e.settleDate||''):''),e.note||'']);});
+    list.forEach(function(e){rows.push([e.date,dueDateOf(e),e.client,e.project,e.category,e.amount,received(e),remaining(e),paymentsOf(e).length,statusText(e),(isFullySettled(e)?(e.settleDate||''):''),e.note||'']);});
     var csv='\ufeff'+rows.map(function(r){return r.map(csvCell).join(',');}).join('\r\n');
     download(new Blob([csv],{type:'text/csv;charset=utf-8'}),'档期台账-'+todayStr()+'.csv');
     toast('已导出 CSV');
@@ -1300,7 +1310,7 @@
     });
     var rows=list.map(function(e){
       var dd=normDate(e.date);
-      var sig=isFullySettled(e)?'已收齐':(noCollect(e)?'无需收款':'待收 '+fmtMoneyText(remaining(e)));
+      var sig=pendingShortText(e);
       return '<div class="ps-row"><span class="d">'+(dd?dd.slice(5)+' '+weekdayOf(dd):'—')+'</span>'+
         '<span class="m"><b>'+esc(e.client)+'</b> · '+esc(e.project)+' · '+esc(e.category)+'</span>'+
         '<span class="a">合同 '+fmtMoneyText(e.amount)+' · 已收 '+fmtMoneyText(received(e))+' · '+sig+'</span></div>';
@@ -1397,7 +1407,7 @@
             if(rw>26){ ctx.font='400 14px '+SANS; ctx.fillStyle='#333'; ctx.fillText(fitText(ctx, rest, rw), bx+6+cw, by+17); }
           }
           // 第二行：金额 + 状态
-          var sig2=isFullySettled(e)?'已收齐':(noCollect(e)?'无需收款':'待收 '+fmtMoneyText(remaining(e)));
+          var sig2=pendingShortTextPlain(e);
           ctx.font='700 13px '+SANS; ctx.fillStyle='#444';
           ctx.fillText(fitText(ctx, fmtMoneyText(e.amount)+' · '+sig2, bw2-12), bx+6, by+35);
           by+=46;
@@ -1415,7 +1425,7 @@
       ctx.fillStyle='#111'; ctx.font='700 18px '+SANS; ctx.fillText(dd?(dd.slice(5)+' '+weekdayOf(dd)):'—', padX, ly+24);
       ctx.font='400 18px '+SANS; ctx.fillStyle='#222';
       ctx.fillText(fitText(ctx, e.client+' · '+e.project+' · '+e.category, midW), padX+130, ly+24);
-      var sig=isFullySettled(e)?'已收齐':(noCollect(e)?'无需收款':'待收 '+fmtMoneyText(remaining(e)));
+      var sig=pendingShortTextPlain(e);
       ctx.textAlign='right'; ctx.font='700 18px '+SANS; ctx.fillStyle='#111';
       ctx.fillText('合同 '+fmtMoneyText(e.amount)+' · '+sig, W-padX, ly+24);
       ctx.textAlign='left';
@@ -1466,7 +1476,7 @@
     var t=todayStr(); var td=parseDate(t);
     var overAmt=0,overCnt=0,soonAmt=0,soonCnt=0;
     events.forEach(function(e){
-      if(!needsCollect(e))return;                 // 0 金额且无收款不再误报为逾期/待结
+      if(!needsCollect(e) || remaining(e)<=0)return; // 只提醒有明确待收金额的档期（0 金额待收款不按逾期/到期提醒）
       var due=dueDateOf(e); if(!due)return;
       if(due<t){overCnt++;overAmt+=remaining(e);}
       else{var diff=Math.round((parseDate(due)-td)/86400000); if(diff<=30){soonCnt++;soonAmt+=remaining(e);}}
@@ -1727,16 +1737,16 @@
         if(!cell){ hideTip(); return; }
         var ds=cell.getAttribute('data-date'); if(!ds||(tip.getAttribute('data-for')===ds&&!tip.hidden)) return;
         var list=byDate()[ds]||[]; if(!list.length){ hideTip(); return; }
-        var tot=0,un=0,rows='';
+        var tot=0,un=0,pendN=0,rows='';
         list.forEach(function(e){
           var amt=Math.max(Number(e.amount)||0, received(e)); tot+=amt;
-          if(needsCollect(e)) un+=remaining(e);
+          if(needsCollect(e)){un+=remaining(e);pendN++;}
           var st=isFullySettled(e);
           rows+='<div class="ct-row"><span class="ct-c">'+esc(e.client)+'</span><span class="ct-p">'+esc(e.project)+'</span><span class="ct-a '+(st?'c-green':'c-amber')+'">'+fmtMoney(e.amount)+'</span></div>';
         });
         var info=fmtDateInfo(ds);
         tip.innerHTML='<div class="ct-h"><b>'+esc(info?info.main:ds)+'</b><span>'+esc(info?info.lunar:'')+'</span></div>'+
-          '<div class="ct-sum">'+list.length+' 场 · 合同 '+fmtMoney(tot)+(un>0?' · 待收 '+fmtMoney(un):' · 已全部收齐')+'</div>'+rows;
+          '<div class="ct-sum">'+list.length+' 场 · 合同 '+fmtMoney(tot)+(un>0?' · 待收 '+fmtMoney(un):(pendN>0?' · 待收款 '+pendN+' 笔':' · 已全部收齐'))+'</div>'+rows;
         tip.setAttribute('data-for',ds);
         tip.hidden=false;
         var r=cell.getBoundingClientRect(), tw=tip.offsetWidth, th=tip.offsetHeight;

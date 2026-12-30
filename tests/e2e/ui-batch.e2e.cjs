@@ -79,10 +79,10 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     await page.evaluate(() => document.querySelector('.nav button[data-tab="ledger"]').click()); await sleep(320);
     const f0 = await page.evaluate(() => ({ chips: document.querySelectorAll('#f-chips button').length, count: document.getElementById('ledger-count').textContent }));
     const c0 = f0.count.replace(/\s+/g, '');
-    check(f0.chips === 4 && /共5条/.test(c0) && /合同¥28,000/.test(c0) && /已收¥17,000/.test(c0) && /待收¥11,000/.test(c0), '台账合计行：共 5 条 · 合同 ¥28,000 · 已收 ¥17,000 · 待收 ¥11,000', f0.count);
+    check(f0.chips === 3 && /共5条/.test(c0) && /合同¥28,000/.test(c0) && /已收¥17,000/.test(c0) && /待收¥11,000/.test(c0), '台账合计行：共 5 条 · 合同 ¥28,000 · 已收 ¥17,000 · 待收 ¥11,000；状态 chips 为 全部/待收款/已收齐（3 个）', f0.count);
     await page.evaluate(() => document.querySelector('#f-chips button[data-fst="unsettled"]').click()); await sleep(220);
     const fU = await page.evaluate(() => ({ n: document.querySelectorAll('#ledger-cards .lg-card').length, count: document.getElementById('ledger-count').textContent }));
-    check(fU.n === 2 && /共 2 条/.test(fU.count), '点「待收」chip → 只显示 2 条待收，合计同步', fU.count);
+    check(fU.n === 3 && /共 3 条/.test(fU.count), '点「待收款」chip → 显示 3 条待收款（含合同金额 0 的蓝海科技），合计同步', fU.count);
     await page.evaluate(() => { const i = document.getElementById('f-keyword'); i.value = '踩点'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(220);
     const fK = await page.evaluate(() => ({ n: document.querySelectorAll('#ledger-cards .lg-card').length, txt: document.getElementById('ledger-cards').textContent }));
     check(fK.n === 1 && /星河文化传媒/.test(fK.txt), '搜索可匹配备注（「踩点」→ 命中星河文化传媒）', 'n=' + fK.n);
@@ -106,7 +106,7 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
     await page.evaluate(() => { const a = document.getElementById('f-amount'); a.value = '0'; a.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(160);
     const s2 = await page.evaluate(() => document.getElementById('form-sum').textContent.replace(/\s+/g, ' '));
     check(/待收 ¥5,000/.test(s1), '金额改 5000 → 实时小结「已收 ¥0 · 待收 ¥5,000 · 待收」', s1);
-    check(/无需收款/.test(s2), '金额改 0 且无收款 → 实时小结「无需收款」', s2);
+    check(/待收款/.test(s2) && !/无需收款/.test(s2), '金额改 0 且无收款 → 实时小结显示「待收款」（不再显示无需收款）', s2);
     await page.evaluate(() => { const a = document.getElementById('f-amount'); a.value = '3000'; a.dispatchEvent(new Event('input', { bubbles: true })); });
 
     await page.click('#f-date-btn'); await sleep(380);
