@@ -23,6 +23,16 @@
   // ---------- 基础工具（与前端 app.js 同义） ----------
   function asArr(v) { return Array.isArray(v) ? v : []; }
 
+  // 时间戳统一成毫秒数：兼容数字（Date.now()）与 ISO 字符串（前端事件 updatedAt 用 new Date().toISOString()）
+  function tsNum(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    if (typeof v === 'string') {
+      var s = v.trim(); if (!s) return 0;
+      var n = Number(s); if (isFinite(n)) return n;
+      var t = Date.parse(s); if (!isNaN(t)) return t;
+    }
+    return 0;
+  }
   function normDate(v) {
     if (v == null) return '';
     var m = String(v).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
@@ -93,9 +103,9 @@
     Object.keys(rAdd).forEach(function (n) { names[n] = 1; });
     var added = Object.create(null), deleted = Object.create(null), visible = Object.create(null);
     Object.keys(names).forEach(function (n) {
-      var a = Math.max(Number(lAdd[n]) || 0, Number(rAdd[n]) || 0);
+      var a = Math.max(tsNum(lAdd[n]), tsNum(rAdd[n]));
       if (!a && present[n]) a = 1;   // 旧版快照没有时间戳：列表里出现过的名字按「早已存在」处理
-      var d = Math.max(Number(lDel[n]) || 0, Number(rDel[n]) || 0);
+      var d = Math.max(tsNum(lDel[n]), tsNum(rDel[n]));
       if (a) added[n] = a;
       if (d) deleted[n] = d;
       if (a > d) visible[n] = 1;
@@ -113,7 +123,7 @@
       var id = (d && typeof d === 'object') ? d.id : d;
       if (!id) return;
       id = String(id);
-      var ts = (d && typeof d === 'object') ? (Number(d.deletedAt) || 0) : 0;
+      var ts = (d && typeof d === 'object') ? tsNum(d.deletedAt) : 0;
       if (!map[id] || ts > map[id].deletedAt) map[id] = { id: id, deletedAt: ts };
     });
     return Object.keys(map).map(function (k) { return map[k]; });
@@ -126,7 +136,7 @@
       var id = (d && typeof d === 'object') ? d.id : d;
       if (!id) return;
       id = String(id);
-      var ts = (d && typeof d === 'object') ? (Number(d.restoredAt) || 0) : 0;
+      var ts = (d && typeof d === 'object') ? tsNum(d.restoredAt) : 0;
       if (!map[id] || ts > map[id].restoredAt) map[id] = { id: id, restoredAt: ts };
     });
     return Object.keys(map).map(function (k) { return map[k]; });
@@ -138,8 +148,8 @@
     asArr(arr).forEach(function (t) {
       if (!t || typeof t !== 'object' || t.id == null || t.id === '') return;
       var id = String(t.id);
-      var ts = Number(t.deletedAt) || 0;
-      if (!map[id] || ts > (Number(map[id].deletedAt) || 0)) map[id] = t;
+      var ts = tsNum(t.deletedAt);
+      if (!map[id] || ts > tsNum(map[id].deletedAt)) map[id] = t;
     });
     return Object.keys(map).map(function (k) { return map[k]; });
   }
@@ -181,7 +191,7 @@
     R.events.forEach(function (e) {
       var cur = map[e.id];
       if (!cur) { map[e.id] = e; order.push(e.id); }
-      else if ((Number(e.updatedAt) || 0) > (Number(cur.updatedAt) || 0)) map[e.id] = e;
+      else if (tsNum(e.updatedAt) > tsNum(cur.updatedAt)) map[e.id] = e;
     });
     // --- tombstone 并集 ---
     var delMap = Object.create(null);
@@ -218,7 +228,7 @@
     trashOrder.forEach(function (id) {
       var t = trashMap[id], d = delMap[id], r = resMap[id];
       if (!d) return;                                       // 没有删除记录的孤儿条目不进回收站
-      var dDel = Number(d.deletedAt) || 0, tDel = Number(t.deletedAt) || 0;
+      var dDel = tsNum(d.deletedAt), tDel = tsNum(t.deletedAt);
       if (dDel - tDel > 1500) return;                       // tombstone 时间被更新过 = 另一端已「彻底删除」
       if (r && r.restoredAt >= dDel) return;                // 已恢复
       out.trash.push(t);

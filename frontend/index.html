@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="档期">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="css/app.css?v=15">
+<link rel="stylesheet" href="css/app.css?v=17">
 
 <script>
   // 主题三态：warm（护眼米黄）/ light（纯白）/ dark（真暗色）
@@ -218,7 +218,12 @@
     <div class="chart-card" id="unsettled-card">
       <div class="chart-head">
         <div class="unsettled-title">未结账单 <span class="unsettled-meta" id="unsettled-meta"></span></div>
-        <span class="unsettled-scope" title="只列截至今天的未结账单（回款日/档期日期在未来的不显示）；不受右上角统计年份影响，跨全部年份">截至今天 · 全部年份</span>
+        <div class="unsettled-tools">
+          <span class="unsettled-scope" title="只列截至今天的未结账单（回款日/档期日期在未来的不显示）；不受右上角统计年份影响，跨全部年份">截至今天 · 全部年份</span>
+          <button class="ug-export" id="ug-export" type="button" title="把当前所有未结账单生成为图片，长按/下载后可直接分享">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>导出图片
+          </button>
+        </div>
       </div>
       <div id="unsettled-list"></div>
     </div>
@@ -524,9 +529,9 @@
 <!-- 日程表图片（手机长按保存 / 桌面下载） -->
 <div class="modal-mask" id="print-img-mask">
   <div class="modal" style="max-width:520px;">
-    <div class="mh"><span>日程表图片</span><button class="close" id="print-img-close" type="button" aria-label="关闭">×</button></div>
+    <div class="mh"><span id="print-img-title">日程表图片</span><button class="close" id="print-img-close" type="button" aria-label="关闭">×</button></div>
     <div class="mb">
-      <div class="print-img-tip">手机端长按图片可保存到相册；桌面端点「下载图片」，也可直接打印图片。</div>
+      <div class="print-img-tip" id="print-img-tip">手机端长按图片可保存到相册；桌面端点「下载图片」，也可直接打印图片。</div>
       <img id="print-img-el" class="print-img-el" alt="本月日程表图片">
       <div class="print-img-acts"><a class="btn primary" id="print-img-dl" download="richengbiao.png" href="#">下载图片</a></div>
     </div>
@@ -576,10 +581,10 @@
 <div class="cal-tip" id="cal-tip" hidden></div>
 <div class="chart-tip" id="chart-tip" hidden></div>
 
-<!-- 资源带 ?v=15：发版号变化时 URL 随之变化，可穿透旧 Service Worker / HTTP 缓存，避免「拉了新代码页面还是旧的」 -->
-<script src="js/merge.js?v=15"></script>
-<script src="js/api.js?v=15"></script>
-<script src="js/app.js?v=15"></script>
-<script src="js/pwa.js?v=15"></script>
+<!-- 资源带 ?v=17：发版号变化时 URL 随之变化，可穿透旧 Service Worker / HTTP 缓存，避免「拉了新代码页面还是旧的」 -->
+<script src="js/merge.js?v=17"></script>
+<script src="js/api.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
+<script src="js/pwa.js?v=17"></script>
 </body>
 </html>

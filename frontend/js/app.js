@@ -522,12 +522,9 @@
   // ---------- 未结账单（统计页：跨全部年份列出所有未收齐档期，含合同金额 0 的「金额未定」） ----------
   var ugCollapsed={over:false,soon:false,tbd:false}, ugExpanded={over:false,soon:false,tbd:false};
   var UG_PREVIEW=5, UG_COLLAPSE_AFTER=15;
-  function renderUnsettled(){
-    var card=document.getElementById('unsettled-card'); if(!card) return;
-    var box=document.getElementById('unsettled-list'), meta=document.getElementById('unsettled-meta');
-    if(!events.length){ card.style.display='none'; box.innerHTML=''; if(meta) meta.textContent=''; return; }
-    card.style.display='';
-    var t=todayStr(), td=parseDate(t);
+  // 未结账单数据：只列截至今天（含今天）已到期/已发生的未收齐档期；分三组并排序（页面与导出图片共用）
+  function unsettledData(){
+    var t=todayStr();
     var over=[],soon=[],tbd=[];
     events.forEach(function(e){
       if(!needsCollect(e)) return;              // 已收齐不列
@@ -547,12 +544,24 @@
     over.forEach(function(e){sumOver+=remaining(e);});
     soon.forEach(function(e){sumSoon+=remaining(e);});
     var cnt=over.length+soon.length+tbd.length;
+    var metaText=cnt?('共 '+cnt+' 笔 · 待收 '+fmtMoneyText(sumOver+sumSoon)+(tbd.length?' · 另有 '+tbd.length+' 笔金额未定':'')):'';
+    return {over:over,soon:soon,tbd:tbd,sumOver:sumOver,sumSoon:sumSoon,cnt:cnt,metaText:metaText};
+  }
+  function renderUnsettled(){
+    var card=document.getElementById('unsettled-card'); if(!card) return;
+    var box=document.getElementById('unsettled-list'), meta=document.getElementById('unsettled-meta');
+    var exBtn=document.getElementById('ug-export');
+    if(!events.length){ card.style.display='none'; box.innerHTML=''; if(meta) meta.textContent=''; if(exBtn) exBtn.hidden=true; return; }
+    card.style.display='';
+    var ud=unsettledData();
+    var over=ud.over, soon=ud.soon, tbd=ud.tbd, sumOver=ud.sumOver, sumSoon=ud.sumSoon, cnt=ud.cnt;
+    if(exBtn) exBtn.hidden=!cnt;
     if(!cnt){
       meta.textContent='';
       box.innerHTML='<div class="ug-empty">截至今天没有未结账单</div>';
       return;
     }
-    meta.textContent='共 '+cnt+' 笔 · 待收 '+fmtMoneyText(sumOver+sumSoon)+(tbd.length?' · 另有 '+tbd.length+' 笔金额未定':'');
+    meta.textContent=ud.metaText;
     // 精简行：只显示 日期 · 客户 · 金额（+ 收款按钮）
     // 日期：已逾期/待收款组看约定回款日，金额未定组看档期日期；金额：待收余额，0 元档期显示「金额未定」
     // 项目 / 档期 / 合同 / 已收 / 待收 等完整信息放进行 title（悬停提示）与 aria-label / 编辑表单
@@ -1528,23 +1537,91 @@
     ctx.textAlign='left';
     return cv;
   }
+  // 图片预览弹层通用逻辑（日程表图片 / 未结账单图片共用：手机长按保存、桌面下载）
+  function showPrintImage(blob, title, filename, tip){
+    if(printImgUrl){ try{ URL.revokeObjectURL(printImgUrl); }catch(e){} }
+    printImgUrl=URL.createObjectURL(blob);
+    var img=document.getElementById('print-img-el'); img.src=printImgUrl; img.alt=title+'（长按保存或下载）';
+    var t=document.getElementById('print-img-title'); if(t) t.textContent=title;
+    var tp=document.getElementById('print-img-tip'); if(tp) tp.textContent=tip;
+    var dl=document.getElementById('print-img-dl');
+    dl.href=printImgUrl; dl.setAttribute('download', filename);
+    openOverlay('print-img-mask','#print-img-dl');
+    document.getElementById('print-img-mask').style.display='flex';
+  }
   function openPrintImage(){
     var cv;
     try{ cv=renderPrintImage(); }catch(e){ toast('生成图片失败，请改用打印','error'); return; }
     cv.toBlob(function(blob){
       if(!blob){ toast('生成图片失败，请改用打印','error'); return; }
-      if(printImgUrl){ try{ URL.revokeObjectURL(printImgUrl); }catch(e){} }
-      printImgUrl=URL.createObjectURL(blob);
-      document.getElementById('print-img-el').src=printImgUrl;
-      var dl=document.getElementById('print-img-dl');
-      dl.href=printImgUrl; dl.setAttribute('download', printCtx.y+'年'+(printCtx.m+1)+'月-日程表.png');
-      openOverlay('print-img-mask','#print-img-dl');
-      document.getElementById('print-img-mask').style.display='flex';
+      showPrintImage(blob,'日程表图片',printCtx.y+'年'+(printCtx.m+1)+'月-日程表.png','手机端长按图片可保存到相册；桌面端点「下载图片」，也可直接打印图片。');
     },'image/png');
   }
   function closePrintImage(){
     var m=document.getElementById('print-img-mask'); if(!m||m.style.display==='none') return;
     closeOverlay('print-img-mask'); m.style.display='none';
+  }
+
+  // ---------- 未结账单导出图片（分享用，1080px 宽 PNG；导出当前全部未结账单，不受页面折叠/前 5 条限制） ----------
+  function renderUnsettledImage(){
+    var ud=unsettledData();
+    var W=1080, padX=56;
+    var SANS='"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+    var groups=[];
+    if(ud.over.length) groups.push({name:'已逾期', dot:'#c0392b', sub:ud.over.length+' 笔 · 待收 '+fmtMoneyText(ud.sumOver), list:ud.over, tbd:false});
+    if(ud.soon.length) groups.push({name:'今天到期', dot:'#b7791f', sub:ud.soon.length+' 笔 · 待收 '+fmtMoneyText(ud.sumSoon), list:ud.soon, tbd:false});
+    if(ud.tbd.length) groups.push({name:'金额未定', dot:'#9a9a9a', sub:ud.tbd.length+' 笔 · 合同 ¥0', list:ud.tbd, tbd:true});
+    var headH=152, gHeadH=58, rowH=54, gGap=20, footH=62;
+    var bodyH=0; groups.forEach(function(g){ bodyH+=gHeadH+g.list.length*rowH+gGap; });
+    var H=headH+bodyH+footH;
+    var cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+    var ctx=cv.getContext('2d');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,W,H); ctx.textBaseline='alphabetic';
+    // 标题与汇总
+    ctx.fillStyle='#111'; ctx.font='800 42px '+SANS; ctx.fillText('未结账单', padX, 72);
+    ctx.fillStyle='#555'; ctx.font='400 20px '+SANS; ctx.fillText('截至今天 · 全部年份 · '+ud.metaText, padX, 110);
+    ctx.strokeStyle='#111'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(padX,132); ctx.lineTo(W-padX,132); ctx.stroke();
+    var y=headH;
+    groups.forEach(function(g){
+      // 分组头：色点 + 组名 + 小计 + 虚线
+      ctx.fillStyle=g.dot; ctx.beginPath(); ctx.arc(padX+7, y+24, 7, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle='#111'; ctx.font='700 25px '+SANS; ctx.fillText(g.name, padX+26, y+33);
+      var nw=ctx.measureText(g.name).width;
+      ctx.fillStyle='#666'; ctx.font='400 17px '+SANS; ctx.fillText(g.sub, padX+26+nw+14, y+32);
+      ctx.strokeStyle='#d0d0d0'; ctx.lineWidth=1; ctx.setLineDash([5,5]); ctx.beginPath(); ctx.moveTo(padX,y+46); ctx.lineTo(W-padX,y+46); ctx.stroke(); ctx.setLineDash([]);
+      var ry=y+46;
+      g.list.forEach(function(e,idx){
+        var dd=normDate(e.date), due=dueDateOf(e);
+        var dateStr=g.tbd?(dd||'—'):(due||'—');
+        ctx.font='400 19px '+SANS; ctx.fillStyle='#555'; ctx.fillText(dateStr, padX, ry+34);
+        ctx.font='500 21px '+SANS; ctx.fillStyle='#111';
+        ctx.fillText(fitText(ctx, e.client||'', W-padX*2-172-190), padX+172, ry+34);
+        var amtStr=g.tbd?'金额未定':fmtMoneyText(remaining(e));
+        ctx.textAlign='right';
+        if(g.tbd){ ctx.font='500 18px '+SANS; ctx.fillStyle='#777'; }
+        else { ctx.font='700 21px '+SANS; ctx.fillStyle='#a85c08'; }
+        ctx.fillText(amtStr, W-padX, ry+34);
+        ctx.textAlign='left';
+        if(idx<g.list.length-1){ ctx.strokeStyle='#ececec'; ctx.lineWidth=1; ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(padX,ry+52); ctx.lineTo(W-padX,ry+52); ctx.stroke(); ctx.setLineDash([]); }
+        ry+=rowH;
+      });
+      y=ry+gGap;
+    });
+    // 页脚
+    ctx.fillStyle='#888'; ctx.font='400 15px '+SANS; ctx.textAlign='right';
+    ctx.fillText('生成时间 '+fmtDateTime(new Date().toISOString())+' · 档期记录工作台', W-padX, H-26);
+    ctx.textAlign='left';
+    return cv;
+  }
+  function exportUnsettledImage(){
+    var ud=unsettledData();
+    if(!ud.cnt){ toast('截至今天没有未结账单'); return; }
+    var cv;
+    try{ cv=renderUnsettledImage(); }catch(e){ toast('生成图片失败','error'); return; }
+    cv.toBlob(function(blob){
+      if(!blob){ toast('生成图片失败','error'); return; }
+      showPrintImage(blob,'未结账单图片','未结账单-'+todayStr()+'.png','手机端长按图片可保存到相册或直接转发；桌面端点「下载图片」后分享。图片包含当前全部未结账单（不受页面折叠/前 5 条限制）。');
+    },'image/png');
   }
 
   function renderAll(){
@@ -1893,6 +1970,7 @@
     document.getElementById('print-mask').onclick=function(e){if(e.target.id==='print-mask')closePrintPreview();};
     document.getElementById('print-go').onclick=doPrintSheet;
     document.getElementById('print-img').onclick=openPrintImage;
+    var ugEx=document.getElementById('ug-export'); if(ugEx) ugEx.onclick=exportUnsettledImage;
     document.getElementById('print-img-close').onclick=closePrintImage;
     document.getElementById('print-img-mask').onclick=function(e){if(e.target.id==='print-img-mask')closePrintImage();};
     // form
@@ -2142,9 +2220,9 @@
     window.addEventListener('offline',updateOfflineBar);
     updateOfflineBar();
     // 版本标识（排查「是不是旧缓存」：控制台 & 备份区底部都有）
-    console.info('[档期记录工作台] 前端版本 v15 · 缓存 dangqi-shell-v15');
-    document.documentElement.setAttribute('data-app-ver', 'v15');
-    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v15 · 缓存 dangqi-shell-v15';
+    console.info('[档期记录工作台] 前端版本 v17 · 缓存 dangqi-shell-v17');
+    document.documentElement.setAttribute('data-app-ver', 'v17');
+    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v17 · 缓存 dangqi-shell-v17';
   }
   init();
 })();

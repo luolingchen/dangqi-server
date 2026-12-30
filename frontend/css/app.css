@@ -966,6 +966,12 @@
   .unsettled-title{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;font-size:var(--fs-base);font-weight:var(--fw-bold);}
   .unsettled-meta{font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--txt2);}
   .unsettled-scope{flex:none;font-size:var(--fs-xs);color:var(--txt2);border:1px solid var(--border2);border-radius:var(--r-pill);padding:2px 9px;white-space:nowrap;}
+  .unsettled-tools{display:flex;align-items:center;gap:8px;flex:none;}
+  .ug-export{height:40px;padding:0 13px;border-radius:var(--r-xs);border:1px solid var(--border2);background:var(--card2);color:var(--txt);font-family:inherit;font-size:var(--fs-sm);font-weight:var(--fw-medium);cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;transition:border-color .15s ease,transform .12s ease;}
+  .ug-export:hover{border-color:var(--accent);}
+  .ug-export:active{transform:scale(.95);}
+  .ug-export svg{width:16px;height:16px;flex:none;}
+  .ug-export[hidden]{display:none;}
   #unsettled-list{margin-top:4px;}
   .ug-group + .ug-group{margin-top:2px;}
   .ug-head{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;background:transparent;border:none;border-top:1px dashed var(--border2);padding:8px 2px 6px;cursor:pointer;font-family:inherit;color:var(--txt);text-align:left;}
@@ -1001,6 +1007,9 @@
     /* 手机端：隐藏右侧「截至今天 · 全部年份」胶囊，改为并入标题统计文字，避免胶囊单独掉到下一行 */
     #unsettled-card .unsettled-scope{display:none;}
     #unsettled-card .unsettled-meta:not(:empty)::before{content:"截至今天 · 全部年份 · ";}
+    #unsettled-card .unsettled-title{flex:1;min-width:0;}
+    #unsettled-card .ug-export{padding:0 10px;font-size:var(--fs-xs);gap:4px;}
+    #unsettled-card .ug-export svg{width:15px;height:15px;}
   }
   @media(max-width:360px){
     .ug-date{font-size:var(--fs-xs);letter-spacing:0;}

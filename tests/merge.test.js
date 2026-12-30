@@ -22,6 +22,18 @@ test('事件级 LWW：同一 id 取 updatedAt 较大者，双向对称', () => {
   assert.equal(M.mergeData(R, L).data.events[0].amount, 999);
 });
 
+test('事件级 LWW：updatedAt 支持 ISO 字符串（前端 now() 写法）与数字混用，按真实时间大者胜', () => {
+  const L = baseData({ events: [{ id: 'a', amount: 100, updatedAt: '2026-12-30T10:00:00.000Z' }] });
+  const R = baseData({ events: [{ id: 'a', amount: 999, updatedAt: '2026-12-30T10:00:01.000Z' }] });
+  assert.equal(M.mergeData(L, R).data.events[0].amount, 999);
+  assert.equal(M.mergeData(R, L).data.events[0].amount, 999);   // 对称：较新的 ISO 无论在哪一侧都胜
+  const older = baseData({ events: [{ id: 'a', amount: 555, updatedAt: '2026-12-30T09:59:59.000Z' }] });
+  assert.equal(M.mergeData(L, older).data.events[0].amount, 100); // 较旧 ISO 不能覆盖较新 ISO
+  const numNewer = baseData({ events: [{ id: 'a', amount: 777, updatedAt: Date.parse('2026-12-30T10:00:02.000Z') }] });
+  assert.equal(M.mergeData(L, numNewer).data.events[0].amount, 777); // 数字时间戳与 ISO 混用按真实时间比较
+  assert.equal(M.mergeData(numNewer, L).data.events[0].amount, 777);
+});
+
 test('事件级 LWW：updatedAt 相同保留本地（稳定）', () => {
   const L = baseData({ events: [{ id: 'a', amount: 1, updatedAt: 100 }] });
   const R = baseData({ events: [{ id: 'a', amount: 2, updatedAt: 100 }] });

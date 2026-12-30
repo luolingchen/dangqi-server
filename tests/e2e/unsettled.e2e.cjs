@@ -202,10 +202,57 @@ const check = (ok, label, extra) => { ok ? pass++ : fail++; console.log(`  ${ok 
       check(!mo.overflow && mo.n === 5 && mo.disp === 'grid' && mo.cols === 4, '手机端 390：单行 4 列（日期/客户/金额/收款），无横向溢出（5 条）', JSON.stringify({ overflow: mo.overflow, disp: mo.disp, cols: mo.cols, n: mo.n }));
       check(mo.btnH >= 40 && mo.btnW >= 40 && mo.btnW <= 90 && mo.rowH <= 72 && /ellipsis\/nowrap/.test(mo.ellipsis), '收款按钮 ' + mo.btnW + '×' + mo.btnH + 'px，行高 ' + mo.rowH + 'px，客户名过长省略号', mo.ellipsis);
       await p5.setViewport({ width: 320, height: 700, isMobile: true, hasTouch: true }); await sleep(300);
-      const mo2 = await p5.evaluate(() => { const r = document.querySelector('#unsettled-list .ug-row'); const b = r.querySelector('.ug-collect').getBoundingClientRect(); return { overflow: document.documentElement.scrollWidth > window.innerWidth + 1, btnH: Math.round(b.height), rowH: Math.round(r.getBoundingClientRect().height) }; });
-      check(!mo2.overflow && mo2.btnH >= 40 && mo2.rowH <= 72, '手机端 320：仍单行无横向溢出，按钮高 ' + mo2.btnH + 'px', JSON.stringify(mo2));
+      const mo2 = await p5.evaluate(() => { const r = document.querySelector('#unsettled-list .ug-row'); const b = r.querySelector('.ug-collect').getBoundingClientRect(); const ex = document.getElementById('ug-export'); const er = ex.getBoundingClientRect(); const card = document.getElementById('unsettled-card'); return { overflow: document.documentElement.scrollWidth > window.innerWidth + 1, btnH: Math.round(b.height), rowH: Math.round(r.getBoundingClientRect().height), exHidden: ex.hidden, exH: Math.round(er.height), exW: Math.round(er.width), cardOverflow: card.scrollWidth > card.clientWidth + 1 }; });
+      check(!mo2.overflow && mo2.btnH >= 40 && mo2.rowH <= 72, '手机端 320：仍单行无横向溢出，按钮高 ' + mo2.btnH + 'px', JSON.stringify({ overflow: mo2.overflow, btnH: mo2.btnH, rowH: mo2.rowH }));
+      check(!mo2.exHidden && mo2.exH >= 40 && !mo2.cardOverflow, '手机端「导出图片」按钮可见（' + mo2.exW + '×' + mo2.exH + 'px），卡片无横向溢出', '');
       check(e5.length === 0, '手机端无 JS 异常', '');
       await c5.close();
+    }
+
+    // ============ 7 · 导出图片分享 ============
+    console.log('\n【7 · 导出未结账单图片】');
+    {
+      const { ctx: c7, p: p7, errs: e7 } = await openPage(1440, 1000, false);
+      await p7.evaluate((evs) => { localStorage.clear(); localStorage.setItem('wb_dangqi_theme', 'warm'); localStorage.setItem('wb_dangqi_theme_v', '2'); localStorage.setItem('wb_dangqi_events', JSON.stringify(evs)); }, evs);
+      await p7.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
+      await p7.evaluate(() => document.querySelector('.nav button[data-tab="stat"]').click()); await sleep(350);
+      const b0 = await p7.evaluate(() => { const b = document.getElementById('ug-export'); const r = b.getBoundingClientRect(); return { hidden: b.hidden, txt: b.textContent.trim(), h: Math.round(r.height), inCard: !!b.closest('#unsettled-card'), top: r.top, cardTop: document.getElementById('unsettled-card').querySelector('.chart-head').getBoundingClientRect().top }; });
+      check(!b0.hidden && b0.txt === '导出图片' && b0.h >= 40 && b0.inCard && Math.abs(b0.top - b0.cardTop) < 20, '未结账单卡片标题右侧有「导出图片」按钮（高 ' + b0.h + 'px）', b0.txt);
+      await p7.evaluate(() => document.getElementById('ug-export').click());
+      let im = null;
+      for (let i = 0; i < 30; i++) { await sleep(150); im = await p7.evaluate(() => { const mask = document.getElementById('print-img-mask'); const el = document.getElementById('print-img-el'); const dl = document.getElementById('print-img-dl'); const open = mask.style.display === 'flex'; return { open, nw: el.naturalWidth, nh: el.naturalHeight, src: (el.getAttribute('src') || '').slice(0, 5), dl: (dl.getAttribute('href') || '').slice(0, 5), name: dl.getAttribute('download') || '', title: document.getElementById('print-img-title').textContent, tip: document.getElementById('print-img-tip').textContent }; }); if (im.open && im.nw > 0) break; }
+      check(im.open && im.nw === 1080 && im.nh > 400 && im.src === 'blob:', '点「导出图片」→ 弹出图片预览（1080×' + im.nh + ' PNG，5 笔账单）', JSON.stringify({ w: im.nw, h: im.nh }));
+      check(im.title === '未结账单图片' && /长按/.test(im.tip) && /下载/.test(im.tip) && /全部未结账单/.test(im.tip), '弹层标题「未结账单图片」+ 长按保存 / 下载提示，注明包含全部未结账单', im.title);
+      check(im.name === '未结账单-' + TODAY + '.png' && im.dl === 'blob:', '下载文件名「未结账单-' + TODAY + '.png」', im.name);
+      await p7.evaluate(() => document.getElementById('print-img-close').click()); await sleep(300);
+      const closed = await p7.evaluate(() => getComputedStyle(document.getElementById('print-img-mask')).display);
+      check(closed === 'none' && e7.length === 0, '关闭图片弹层正常，无 JS 异常', '');
+      await c7.close();
+    }
+    {
+      // 16 条金额未定：页面默认只显示前 5 条，导出图片应包含全部 16 条（高度明显更大）
+      const { ctx: c8, p: p8 } = await openPage(1440, 1000, false);
+      const many = [];
+      for (let i = 1; i <= 16; i++) many.push(mk('n' + i, '2024-01-' + pad(i), '2024-01-' + pad(i), '客户' + i, '未定项目' + i, '拍摄', 0));
+      await p8.evaluate((evs) => { localStorage.clear(); localStorage.setItem('wb_dangqi_events', JSON.stringify(evs)); }, many);
+      await p8.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
+      await p8.evaluate(() => document.querySelector('.nav button[data-tab="stat"]').click()); await sleep(350);
+      const shown = await p8.evaluate(() => document.querySelectorAll('#unsettled-list .ug-row').length);
+      await p8.evaluate(() => document.getElementById('ug-export').click());
+      let im2 = null;
+      for (let i = 0; i < 30; i++) { await sleep(150); im2 = await p8.evaluate(() => { const mask = document.getElementById('print-img-mask'); const el = document.getElementById('print-img-el'); return { open: mask.style.display === 'flex', nw: el.naturalWidth, nh: el.naturalHeight }; }); if (im2.open && im2.nw > 0) break; }
+      check(shown === 5 && im2.open && im2.nw === 1080 && im2.nh >= 1100, '页面只预览前 ' + shown + ' 条时，导出图片仍包含全部 16 条（图片高 ' + im2.nh + 'px）', JSON.stringify(im2));
+      await c8.close();
+    }
+    {
+      // 无未结账单：导出按钮隐藏
+      const { ctx: c9, p: p9 } = await openPage(1280, 900, false);
+      await p9.evaluate((evs) => { localStorage.clear(); localStorage.setItem('wb_dangqi_events', JSON.stringify(evs)); }, [mk('only', addDays(-1), addDays(-1), '已结客户', '已结项目', '拍摄', 5000, [{ amount: 5000, date: addDays(-1) }])]);
+      await p9.reload({ waitUntil: 'domcontentloaded' }); await sleep(450);
+      await p9.evaluate(() => document.querySelector('.nav button[data-tab="stat"]').click()); await sleep(320);
+      const s = await p9.evaluate(() => ({ exHidden: document.getElementById('ug-export').hidden, exDisp: getComputedStyle(document.getElementById('ug-export')).display }));
+      check(s.exHidden === true && s.exDisp === 'none', '截至今天没有未结账单时，「导出图片」按钮隐藏', JSON.stringify(s));
+      await c9.close();
     }
   } finally {
     await browser.close(); await S.close();

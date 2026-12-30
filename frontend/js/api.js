@@ -212,12 +212,14 @@
       },
 
       // 把服务端/其他端的快照合并进本地存储（规则见 shared/merge.js）
+      // 返回 true 表示本地数据确实发生了变化（需要刷新界面）；无变化返回 false（避免无谓重绘）
       mergeApply: function (payload) {
         if (!payload || payload.schemaVersion !== SCHEMA_VERSION || !payload.data) { console.warn('[cloud] 版本不兼容'); return false; }
         var cur = localData();
         var merged = M.mergeData(cur, payload.data);
-        if (JSON.stringify(M.normalizeData(cur)) !== JSON.stringify(merged.data)) writeLocalData(merged.data);
-        return true;
+        var changed = JSON.stringify(M.normalizeData(cur)) !== JSON.stringify(merged.data);
+        if (changed) writeLocalData(merged.data);
+        return changed;
       },
 
       schedulePush: function () {
@@ -287,6 +289,35 @@
           notifyCloud('离线/服务器不可达', 'idle');
           return null;
         }
+      },
+
+      // 自动拉取（多端自动同步）：前台每 15 秒、切回页面 / 窗口聚焦时立即拉一次
+      // 只有合并后本地数据确实有变化才刷新界面（其他设备改了才会重绘），静默无变化不打断当前操作
+      _autoPulling: false,
+      _lastAutoPull: 0,
+      autoPull: async function (opts) {
+        opts = opts || {};
+        if (this.mode !== 'cloud' || !this.user || this._autoPulling) return;
+        if (this._pushing) return;                                   // 正在上传时跳过，上传返回里已带权威快照
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !opts.force) return;
+        var nowT = Date.now();
+        if (!opts.force && nowT - this._lastAutoPull < 2000) return;  // 聚焦 + visibilitychange 同时触发时去抖
+        this._lastAutoPull = nowT;
+        this._autoPulling = true;
+        try {
+          var res = await api('/api/snapshot');
+          if (res.status === 401) { this.user = null; this.session = null; updateCloudUI(); return; }
+          if (!res.ok) return;
+          var j = await readJsonSafe(res);
+          this._mirror = j.mirror || this._mirror;
+          if (j.snapshot && this.mergeApply(j.snapshot)) {
+            if (window.__dangqi_cloud.hooks && window.__dangqi_cloud.hooks.onPull) window.__dangqi_cloud.hooks.onPull();
+            updateCloudUI();                                       // 先刷新弹窗/镜像状态，再提示（避免提示文字被覆盖）
+            notifyCloud('已同步 · 已更新其他设备的修改', 'ok');
+          }
+        } catch (e) { /* 离线/服务暂不可达：静默忽略，等下一次轮询或 online 重试 */ }
+        finally { this._autoPulling = false; }
       },
     },
 
@@ -367,9 +398,18 @@
   var rb = document.getElementById('cloud-retry-mirror');
   if (rb) rb.onclick = function () { window.__dangqi_cloud.retryMirror(); };
 
-  // 网络恢复（从离线变在线）→ 立刻把本地积压的改动推上去
+  // 网络恢复（从离线变在线）→ 立刻把本地积压的改动推上去（上传返回到权威快照里也包含其他设备的新改动）
   window.addEventListener('online', function () {
     var c = window.__dangqi_cloud;
     if (c && c.store && c.store.mode === 'cloud' && c.store.user) c.store.pushToCloud();
   });
+
+  // 多端自动同步：前台轮询 + 切回页面 / 窗口获得焦点时立即拉取
+  function runAutoPull(force) {
+    var c = window.__dangqi_cloud;
+    if (c && c.store && c.store.mode === 'cloud' && c.store.user) c.store.autoPull({ force: !!force });
+  }
+  setInterval(function () { runAutoPull(false); }, 15000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') runAutoPull(true); });
+  window.addEventListener('focus', function () { runAutoPull(true); });
 })();
