@@ -11,7 +11,7 @@
  *  - /api/*：永远走网络、绝不缓存（接口失败由页面 js/api.js 的离线队列处理，数据仍在 localStorage）
  *  - 非 GET 请求与跨域请求：不拦截
  */
-const CACHE = 'dangqi-shell-v12';
+const CACHE = 'dangqi-shell-v13';
 const SHELL = [
   '/',
   '/index.html',
@@ -70,8 +70,10 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 网络优先：拿到就返回并刷新缓存；断网（或网络异常）再回退到缓存
+  // cache:'no-cache' 让请求每次都向服务器校验（配合 Caddy 的 no-cache 头），避免命中浏览器 HTTP 旧缓存
+  // 回退用 ignoreSearch：页面里的 js/css 带 ?v=13，离线时按路径匹配到预缓存的同名文件
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
@@ -79,6 +81,6 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req, { ignoreSearch: true }))
   );
 });

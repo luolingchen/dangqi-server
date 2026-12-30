@@ -35,7 +35,7 @@ test('PWA 壳资产齐全：manifest / sw.js / 图标 / index 引用 / SHELL 预
   const index = read('frontend/index.html');
   assert.match(index, /<link rel="manifest" href="manifest\.webmanifest">/);
   assert.match(index, /rel="apple-touch-icon"/);
-  assert.match(index, /<script src="js\/pwa\.js"><\/script>/);
+  assert.match(index, /<script src="js\/pwa\.js(?:\?v=\d+)?"><\/script>/);
   assert.match(read('frontend/js/pwa.js'), /serviceWorker\.register\('sw\.js'\)/);
   const manifest = JSON.parse(read('frontend/manifest.webmanifest'));
   assert.equal(manifest.display, 'standalone');
@@ -96,7 +96,7 @@ test('合并内核同构一致性：shared/merge.js 与 frontend/js/merge.js 逐
 test('防旧缓存加固：SW 静态资源网络优先（断网才用缓存）、安装绕过 HTTP 缓存、入口 HTML no-cache、页面显示前端版本', () => {
   const sw = read('frontend/sw.js');
   const fetchBlock = sw.slice(sw.indexOf("self.addEventListener('fetch'"));
-  assert.match(fetchBlock, /event\.respondWith\(\s*fetch\(req\)[\s\S]*?\.catch\(\(\) => caches\.match\(req\)\)/, '静态资源应以网络优先，失败才回退缓存');
+  assert.match(fetchBlock, /event\.respondWith\(\s*fetch\(req(?:,\s*\{[^}]*\})?\)[\s\S]*?\.catch\(\(\) => caches\.match\(req(?:,\s*\{[^}]*\})?\)\)/, '静态资源应以网络优先，失败才回退缓存');
   assert.ok(!/return cached \|\| network/.test(fetchBlock), '不应再使用缓存优先（stale-while-revalidate）策略');
   assert.match(sw, /cache:\s*'reload'/, 'install 预缓存应绕过浏览器 HTTP 缓存');
   assert.match(sw, /const CACHE = 'dangqi-shell-v\d+';/);
@@ -108,6 +108,20 @@ test('防旧缓存加固：SW 静态资源网络优先（断网才用缓存）�
   const app = read('frontend/js/app.js');
   assert.match(app, /data-app-ver/);
   assert.match(app, /前端版本 v\d+ · 缓存 dangqi-shell-v\d+/, '版本号应由 app.js 写入');
+});
+
+test('发版防旧缓存：index.html 的 js/css 引用带 ?v= 版本号（穿透旧 SW 缓存），SW 回退缓存忽略查询串，Caddy 对 js/css 也设 no-cache', () => {
+  const index = read('frontend/index.html');
+  const css = index.match(/href="css\/app\.css\?v=(\d+)"/);
+  const scripts = Array.from(index.matchAll(/<script src="js\/[a-z]+\.js\?v=(\d+)"><\/script>/g)).map((m) => m[1]);
+  assert.ok(css && css[1], 'css 引用应带 ?v=N 版本号');
+  assert.ok(scripts.length === 4 && scripts.every((v) => v === css[1]), '4 个本地脚本都应带同一个 ?v=N 版本号');
+  const sw = read('frontend/sw.js');
+  assert.match(sw, /caches\.match\(req, \{ ignoreSearch: true \}\)/, 'SW 缓存回退应按路径忽略 ?v= 查询串');
+  assert.match(sw, /fetch\(req, \{ cache: 'no-cache' \}\)/, 'SW 静态资源请求应绕过浏览器 HTTP 缓存');
+  const caddy = read('deploy/Caddyfile');
+  assert.match(caddy, /@assets path \*\.js \*\.css/);
+  assert.match(caddy, /header @assets Cache-Control "no-cache"/);
 });
 
 test('反向代理：Caddy 与 nginx 对 sw.js 设 no-cache，manifest 声明正确 MIME', () => {

@@ -2052,9 +2052,9 @@
     window.addEventListener('offline',updateOfflineBar);
     updateOfflineBar();
     // 版本标识（排查「是不是旧缓存」：控制台 & 备份区底部都有）
-    console.info('[档期记录工作台] 前端版本 v12 · 缓存 dangqi-shell-v12');
-    document.documentElement.setAttribute('data-app-ver', 'v12');
-    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v12 · 缓存 dangqi-shell-v12';
+    console.info('[档期记录工作台] 前端版本 v13 · 缓存 dangqi-shell-v13');
+    document.documentElement.setAttribute('data-app-ver', 'v13');
+    var av=document.getElementById('app-ver'); if(av) av.textContent='前端版本 v13 · 缓存 dangqi-shell-v13';
   }
   init();
 })();
